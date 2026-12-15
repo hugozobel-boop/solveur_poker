@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Solveur river heads-up</title>
-<meta name="claude:search" content="Solveur de poker Texas Hold'em pour les spots river en heads-up. On saisit le board, le pot, le tapis, les deux ranges et les tailles de mise, puis l'outil calcule la stratégie d'équilibre (GTO) par CFR. Interface sombre : matrice 13x13 colorée par action (rouge pour miser, vert pour check ou call, bleu pour fold), barre de fréquences, EV de chaque combo et navigation dans l'arbre de mises. Outil d'étude de type solver GTO.">
+<meta name="claude:search" content="Solveur de poker Texas Hold'em pour les spots river en heads-up. L'outil calcule la stratégie d'équilibre (GTO) par CFR. Interface sombre : on choisit une situation préflop, on clique les cartes du board et on peint les ranges à la souris ; matrice 13x13 colorée par action (rouge pour miser, vert pour check ou call, bleu pour fold), barre de fréquences, EV de chaque combo et navigation dans l'arbre de mises. Outil d'étude de type solver GTO.">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 /* Plan : thème sombre unique, neutres ardoise sans accent coloré ; la couleur est réservée aux actions (bleu fold, vert check/call, rouges de plus en plus profonds pour les mises). Barre du haut, réglages à gauche, solution à droite. */
@@ -36,7 +36,7 @@ button,input,textarea{font:inherit;color:inherit}
 .stat b{font:500 15px var(--mono);font-variant-numeric:tabular-nums}
 .bar{height:2px;background:var(--line);border-radius:2px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--ink)}
-.cols{display:grid;grid-template-columns:310px minmax(0,1fr);gap:14px;align-items:start}
+.cols{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;align-items:start}
 @media (max-width:920px){.cols{grid-template-columns:minmax(0,1fr)}}
 </style>
 <header class="top">
@@ -44,9 +44,9 @@ button,input,textarea{font:inherit;color:inherit}
   <div class="stats" aria-live="polite">
     <div class="stat"><span>Itérations</span><b id="st-iter">0</b></div>
     <div class="stat"><span>Exploitabilité</span><b id="st-expl">…</b></div>
-    <div class="stat"><span>EV OOP</span><b id="st-ev0">…</b></div>
-    <div class="stat"><span>EV IP</span><b id="st-ev1">…</b></div>
-    <div class="stat"><span>Combos OOP / IP</span><b id="st-n">…</b></div>
+    <div class="stat"><span id="st-l0">EV OOP</span><b id="st-ev0">…</b></div>
+    <div class="stat"><span id="st-l1">EV IP</span><b id="st-ev1">…</b></div>
+    <div class="stat"><span>Combos</span><b id="st-n">…</b></div>
   </div>
 </header>
 <div class="bar"><i id="prog"></i></div>
@@ -54,51 +54,108 @@ button,input,textarea{font:inherit;color:inherit}
 <div class="cols">
 
 <style>
-form{display:grid;gap:11px}
+form{display:grid;gap:12px}
 .ttl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
-label{display:grid;gap:4px;font-size:12px;color:var(--muted)}
-input[type=text],input[type=number],textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-family:var(--mono);font-size:12.5px;color:var(--ink)}
-textarea{min-height:88px;resize:vertical;line-height:1.4}
+label,.lab{display:grid;gap:5px;font-size:12px;color:var(--muted)}
+input[type=text],input[type=number],textarea,select{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-family:var(--mono);font-size:12.5px;color:var(--ink)}
+select{font-family:var(--sans);font-size:13px;padding:7px 8px}
+textarea{min-height:70px;resize:vertical;line-height:1.4}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink)}
 .note{font-size:12px;color:var(--muted);margin:0}
+.btn{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px;font-size:12px;color:var(--ink);cursor:pointer}
+.btn:hover{border-color:var(--muted)}
+.btn.on,.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.slots{display:flex;gap:5px;align-items:center}
+.slot{display:grid;place-items:center;width:34px;height:44px;border-radius:5px;background:var(--bg);border:1px dashed var(--line);font:600 14px var(--mono);color:var(--suit,var(--muted))}
+.slot.on{border:1px solid var(--line);border-bottom:3px solid var(--suit);background:var(--panel2)}
+.labrow{display:flex;align-items:center;justify-content:space-between;gap:8px}
+form>*,.lab>*{min-width:0}
+.deck{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:2px}
+.deck button{aspect-ratio:1/1.2;border:0;border-radius:3px;background:var(--panel2);color:var(--suit);font:600 11px var(--mono);padding:0;cursor:pointer}
+.deck button:hover{outline:1px solid var(--suit)}
+.deck button.on{background:var(--suit);color:var(--bg)}
+.rng{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;cursor:pointer;text-align:left}
+.rng:hover{border-color:var(--muted)}
+.mini{display:grid;grid-template-columns:repeat(13,4px);gap:1px}
+.mini i{width:4px;height:4px;background:var(--cell)}
+.rng b{display:block;font-size:13px;font-weight:600;color:var(--ink)}
+.rng small{display:block;font-size:11.5px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+details summary{cursor:pointer;font-size:12px;color:var(--muted)}
+.adv{display:grid;gap:10px;margin-top:10px}
 #go{background:var(--ink);color:var(--bg);border:0;border-radius:7px;padding:10px 14px;font-weight:600;cursor:pointer}
 #go:hover{background:#fff}
 #err{color:var(--err);font-size:13px;margin:0}
 #err:empty{display:none}
 </style>
-<form class="panel" id="spot" autocomplete="off">
+<form class="panel" id="spot" autocomplete="off" novalidate>
   <h2 class="ttl">Le spot</h2>
-  <label>Board (5 cartes)
-    <input type="text" id="board" value="Ks 8h 4d 2c Js" spellcheck="false">
+  <label>Situation préflop (6-max, 100 bb)
+    <select id="scen">
+      <option value="btn-bb">BTN ouvre, BB paie</option>
+      <option value="co-bb">CO ouvre, BB paie</option>
+      <option value="utg-bb">UTG ouvre, BB paie</option>
+      <option value="sb-bb">SB ouvre, BB paie</option>
+      <option value="3b-bb-btn">BTN ouvre, BB 3-bet, BTN paie</option>
+      <option value="3b-sb-btn">BTN ouvre, SB 3-bet, BTN paie</option>
+      <option value="3b-btn-co">CO ouvre, BTN 3-bet, CO paie</option>
+      <option value="custom">Personnalisé (rien n'est prérempli)</option>
+    </select>
   </label>
-  <div class="row">
-    <label>Pot (bb)<input type="number" id="pot" value="20" min="0.1" step="0.5"></label>
-    <label>Tapis restant (bb)<input type="number" id="stack" value="87" min="0" step="0.5"></label>
-  </div>
-  <label>Range OOP (premier de parole)
-    <textarea id="r0" spellcheck="false">QQ-22,AJs-A2s,KQs-K5s,QJs-Q8s,JTs-J8s,T9s-T7s,98s-96s,87s-85s,76s-75s,65s-64s,54s,AQo-A8o,KQo-KTo,QJo-QTo,JTo,T9o</textarea>
+  <label>Action avant la river
+    <select id="line">
+      <option value="xx">Flop et turn checkés</option>
+      <option value="bx">Mise flop 33 % payée, turn checké</option>
+      <option value="xb">Flop checké, mise turn 75 % payée</option>
+      <option value="bb" selected>Mise flop 33 % puis turn 75 %, payées</option>
+      <option value="hh">Mise flop 75 % puis turn 75 %, payées</option>
+    </select>
   </label>
-  <label>Range IP (dernier de parole)
-    <textarea id="r1" spellcheck="false">AA-22,AKs-A2s,KQs-K6s,QJs-Q8s,JTs-J8s,T9s-T8s,98s-97s,87s,76s,65s,54s,AKo-A9o,KQo-KTo,QJo-QTo,JTo</textarea>
-  </label>
-  <p class="note">Ranges d'exemple, approximatives : remplace-les par les tiennes. Syntaxe : <span class="mono">QQ+, A5s-A2s, KQo:0.5, AhKh</span>.</p>
-  <div class="row">
-    <label>Mises OOP (% pot)<input type="text" id="b0" value="33, 75, 150"></label>
-    <label>Mises IP (% pot)<input type="text" id="b1" value="33, 75, 150"></label>
+  <div class="lab"><span class="labrow"><span>Board : clique 5 cartes</span><span class="chips"><button type="button" class="btn" id="bd-rand">Au hasard</button><button type="button" class="btn" id="bd-clear">Vider</button></span></span>
+    <div class="slots" id="slots"></div>
+    <div class="deck" id="deck"></div>
   </div>
+  <input type="hidden" id="board" value="Ks 8h 4d 2c Js">
   <div class="row">
-    <label>Relances OOP (% pot)<input type="text" id="x0" value="60"></label>
-    <label>Relances IP (% pot)<input type="text" id="x1" value="60"></label>
+    <label>Pot (bb)<input type="number" id="pot" value="22.8" min="0.1" step="0.1"></label>
+    <label>Tapis restant (bb)<input type="number" id="stack" value="88.9" min="0" step="0.1"></label>
   </div>
-  <div class="row">
-    <label>Relances max<input type="number" id="maxr" value="3" min="0" max="5" step="1"></label>
-    <label class="chk" style="align-self:end;padding-bottom:6px"><input type="checkbox" id="allin" checked> All-in autorisé</label>
+  <div class="lab"><span>Ranges : clique pour modifier à la souris</span>
+    <button type="button" class="rng" data-p="0"><span class="mini" id="mini0"></span><span><b id="rn0"></b><small id="rs0"></small></span><span class="btn">Modifier</span></button>
+    <button type="button" class="rng" data-p="1"><span class="mini" id="mini1"></span><span><b id="rn1"></b><small id="rs1"></small></span><span class="btn">Modifier</span></button>
   </div>
-  <div class="row">
-    <label>Itérations max<input type="number" id="iters" value="600" min="10" max="20000" step="50"></label>
-    <label>Arrêt sous (% du pot)<input type="number" id="target" value="0.05" min="0" step="0.01"></label>
+  <div class="lab"><span>Tailles de mise</span>
+    <div class="chips" id="sizing">
+      <button type="button" class="btn" data-s="simple">Simple · 75 %</button>
+      <button type="button" class="btn" data-s="std">Standard · 33 / 75 / 150 %</button>
+      <button type="button" class="btn" data-s="full">Complet · 5 tailles</button>
+    </div>
   </div>
+  <details>
+    <summary>Réglages avancés</summary>
+    <div class="adv">
+      <div class="row">
+        <label>Mises OOP (% pot)<input type="text" id="b0" value="33, 75, 150"></label>
+        <label>Mises IP (% pot)<input type="text" id="b1" value="33, 75, 150"></label>
+      </div>
+      <div class="row">
+        <label>Relances OOP (% pot)<input type="text" id="x0" value="60"></label>
+        <label>Relances IP (% pot)<input type="text" id="x1" value="60"></label>
+      </div>
+      <div class="row">
+        <label>Relances max<input type="number" id="maxr" value="3" min="0" max="5" step="1"></label>
+        <label class="chk" style="align-self:end;padding-bottom:6px"><input type="checkbox" id="allin" checked> All-in autorisé</label>
+      </div>
+      <div class="row">
+        <label>Itérations max<input type="number" id="iters" value="600" min="10" max="20000" step="50"></label>
+        <label>Arrêt sous (% du pot)<input type="number" id="target" value="0.05" min="0" step="0.01"></label>
+      </div>
+      <label>Range OOP en texte<textarea id="r0" spellcheck="false"></textarea></label>
+      <label>Range IP en texte<textarea id="r1" spellcheck="false"></textarea></label>
+    </div>
+  </details>
+  <p class="note">Les ranges préremplies sont des ranges préflop approximatives. Elles ne sont pas réduites par l'action au flop et au turn : retire à la souris les mains qui auraient foldé.</p>
   <p id="err" role="alert"></p>
   <button type="submit" id="go">Résoudre</button>
 </form>
@@ -173,6 +230,29 @@ textarea{min-height:88px;resize:vertical;line-height:1.4}
 </div>
 
 </div>
+</div>
+
+<style>
+.ov{position:fixed;inset:0;background:rgba(5,7,9,.74);display:grid;place-items:center;padding:16px;z-index:10;overflow:auto}
+.ed{width:min(560px,100%);display:grid;gap:12px}
+.edh{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.edh b{font-size:16px}
+.edh span{color:var(--muted);font:400 12px var(--mono)}
+.egrid{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:2px;touch-action:none;user-select:none;-webkit-user-select:none}
+.egrid div{aspect-ratio:1;display:grid;place-items:center;border-radius:3px;font:500 clamp(8px,2.3vw,12px) var(--mono);cursor:pointer}
+.edrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.edrow label{display:flex;align-items:center;gap:10px;flex:1}
+.edrow input[type=range]{flex:1;accent-color:var(--ink)}
+</style>
+<div class="ov" id="ov" hidden>
+  <div class="panel ed" role="dialog" aria-modal="true" aria-labelledby="ed-title">
+    <div class="edh"><b id="ed-title"></b><span id="ed-count"></span></div>
+    <div class="egrid" id="egrid"></div>
+    <p class="note">Clique ou fais glisser pour ajouter des mains. Clique sur une main déjà au poids du pinceau pour la retirer.</p>
+    <div class="edrow"><label>Poids du pinceau <input type="range" id="ed-w" min="5" max="100" step="5" value="100"><span class="mono" id="ed-wv">100 %</span></label></div>
+    <div class="edrow"><input type="text" id="ed-txt" placeholder="Ou colle une range : QQ+, AKs, A5s-A2s" style="flex:1" spellcheck="false"><button type="button" class="btn" id="ed-read">Lire</button></div>
+    <div class="edrow" style="justify-content:space-between"><button type="button" class="btn" id="ed-clear">Tout effacer</button><span style="display:flex;gap:8px"><button type="button" class="btn" id="ed-cancel">Annuler</button><button type="button" class="btn pri" id="ed-ok">Appliquer</button></span></div>
+  </div>
 </div>
 
 <script src="src/solver.js"></script>
