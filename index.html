@@ -4,63 +4,74 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Solveur river heads-up</title>
-<meta name="claude:search" content="Solveur de poker Texas Hold'em pour les spots river en heads-up. On saisit le board, le pot, le tapis, les deux ranges et les tailles de mise, puis l'outil calcule la stratégie d'équilibre (GTO) par CFR. Il affiche une matrice 13x13 colorée par action, les fréquences, l'EV de chaque combo et permet de naviguer dans l'arbre de mises. Outil d'étude de type solver GTO.">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<meta name="claude:search" content="Solveur de poker Texas Hold'em pour les spots river en heads-up. On saisit le board, le pot, le tapis, les deux ranges et les tailles de mise, puis l'outil calcule la stratégie d'équilibre (GTO) par CFR. Interface sombre : matrice 13x13 colorée par action (rouge pour miser, vert pour check ou call, bleu pour fold), barre de fréquences, EV de chaque combo et navigation dans l'arbre de mises. Outil d'étude de type solver GTO.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* Plan : outil d'étude dense, deux colonnes (spot à gauche, solution à droite), neutres gris-vert, accent sarcelle, couleurs d'action séparées de l'accent */
-:root{--bg:#f2f5f4;--panel:#fff;--ink:#17211f;--muted:#5b6a66;--line:#d3dbd8;--accent:#0d6b5f;--onaccent:#fff;--cell:#e4eae8;--red:#b3261e;--a-fold:#9fb9da;--a-pass:#9ad2a1;--a-b1:#f5d48f;--a-b2:#f3ac72;--a-b3:#ea8570;--a-b4:#d0709a;--display:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1514;--panel:#172120;--ink:#e6eeec;--muted:#93a39f;--line:#2b3936;--accent:#4fc3b0;--onaccent:#06211d;--cell:#222e2c;--red:#ff8a80;--a-fold:#3d5d85;--a-pass:#3a774a;--a-b1:#8f6c22;--a-b2:#a05622;--a-b3:#a23e30;--a-b4:#86305c}}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1514;--panel:#172120;--ink:#e6eeec;--muted:#93a39f;--line:#2b3936;--accent:#4fc3b0;--onaccent:#06211d;--cell:#222e2c;--red:#ff8a80;--a-fold:#3d5d85;--a-pass:#3a774a;--a-b1:#8f6c22;--a-b2:#a05622;--a-b3:#a23e30;--a-b4:#86305c}
+/* Plan : thème sombre unique, neutres ardoise sans accent coloré ; la couleur est réservée aux actions (bleu fold, vert check/call, rouges de plus en plus profonds pour les mises). Barre du haut, réglages à gauche, solution à droite. */
+:root{color-scheme:dark;--bg:#0d1013;--panel:#151a1f;--panel2:#1c2329;--line:#27303a;--ink:#e9edf1;--muted:#8793a0;--cell:#1b2228;--err:#ff7b72;--a-fold:#3b7fc4;--a-pass:#3fa466;--a-b1:#e07a5f;--a-b2:#d9503f;--a-b3:#b8322f;--a-b4:#7f1d2d;--sans:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:400 14px/1.45 var(--display)}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 14px/1.45 var(--sans)}
 h1,h2{margin:0;text-wrap:balance}
 button,input,textarea{font:inherit;color:inherit}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.wrap{max-width:1240px;margin:0 auto;padding:20px 16px 40px;display:grid;gap:16px}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.app{max-width:1280px;margin:0 auto;padding:16px 16px 40px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
 .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.s-s{--suit:#c9d1d9}.s-h{--suit:#f0625a}.s-d{--suit:#58a6f0}.s-c{--suit:#56c27d}
+.cd{font-family:var(--mono);font-weight:500;color:var(--suit)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="app">
 
 <style>
-header h1{font-size:22px;font-weight:600}
-header p{margin:4px 0 0;color:var(--muted);max-width:65ch}
-.cols{display:grid;grid-template-columns:330px minmax(0,1fr);gap:16px;align-items:start}
-@media (max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 28px}
+.top h1{font-size:18px;font-weight:600;letter-spacing:.01em}
+.top h1 small{display:block;font-size:12px;font-weight:400;color:var(--muted)}
+.stats{display:flex;flex-wrap:wrap;gap:6px 24px}
+.stat{display:grid}
+.stat span{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
+.stat b{font:500 15px var(--mono);font-variant-numeric:tabular-nums}
+.bar{height:2px;background:var(--line);border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--ink)}
+.cols{display:grid;grid-template-columns:310px minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:920px){.cols{grid-template-columns:minmax(0,1fr)}}
 </style>
-<header>
-  <h1>Solveur river heads-up</h1>
-  <p>Texas Hold'em, deux joueurs à la river. Décris le spot, lance le calcul, puis clique sur une action pour avancer dans l'arbre.</p>
+<header class="top">
+  <h1>Solveur river heads-up<small>Texas Hold'em, stratégie d'équilibre à deux joueurs</small></h1>
+  <div class="stats" aria-live="polite">
+    <div class="stat"><span>Itérations</span><b id="st-iter">0</b></div>
+    <div class="stat"><span>Exploitabilité</span><b id="st-expl">…</b></div>
+    <div class="stat"><span>EV OOP</span><b id="st-ev0">…</b></div>
+    <div class="stat"><span>EV IP</span><b id="st-ev1">…</b></div>
+    <div class="stat"><span>Combos OOP / IP</span><b id="st-n">…</b></div>
+  </div>
 </header>
+<div class="bar"><i id="prog"></i></div>
 
 <div class="cols">
 
 <style>
-form{display:grid;gap:12px}
-form h2,.sol h2{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
-label{display:grid;gap:4px;font-size:12px;font-weight:500;color:var(--muted)}
-input[type=text],input[type=number],textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:6px 8px;font-family:var(--mono);font-size:13px;color:var(--ink)}
-textarea{min-height:92px;resize:vertical;line-height:1.4}
+form{display:grid;gap:11px}
+.ttl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+label{display:grid;gap:4px;font-size:12px;color:var(--muted)}
+input[type=text],input[type=number],textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-family:var(--mono);font-size:12.5px;color:var(--ink)}
+textarea{min-height:88px;resize:vertical;line-height:1.4}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink)}
-.cards{display:flex;gap:4px;min-height:30px}
-.cd{font-family:var(--mono);font-weight:500}
-.cards .cd{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:3px 7px;font-size:15px}
-.red{color:var(--red)}
 .note{font-size:12px;color:var(--muted);margin:0}
-#go{background:var(--accent);color:var(--onaccent);border:0;border-radius:6px;padding:10px 14px;font-weight:600;cursor:pointer}
-#err{color:var(--red);font-size:13px;margin:0}
+#go{background:var(--ink);color:var(--bg);border:0;border-radius:7px;padding:10px 14px;font-weight:600;cursor:pointer}
+#go:hover{background:#fff}
+#err{color:var(--err);font-size:13px;margin:0}
 #err:empty{display:none}
 </style>
 <form class="panel" id="spot" autocomplete="off">
-  <h2>Le spot</h2>
+  <h2 class="ttl">Le spot</h2>
   <label>Board (5 cartes)
     <input type="text" id="board" value="Ks 8h 4d 2c Js" spellcheck="false">
   </label>
-  <div class="cards" id="cards" aria-hidden="true"></div>
   <div class="row">
     <label>Pot (bb)<input type="number" id="pot" value="20" min="0.1" step="0.5"></label>
     <label>Tapis restant (bb)<input type="number" id="stack" value="87" min="0" step="0.5"></label>
@@ -71,7 +82,7 @@ textarea{min-height:92px;resize:vertical;line-height:1.4}
   <label>Range IP (dernier de parole)
     <textarea id="r1" spellcheck="false">AA-22,AKs-A2s,KQs-K6s,QJs-Q8s,JTs-J8s,T9s-T8s,98s-97s,87s,76s,65s,54s,AKo-A9o,KQo-KTo,QJo-QTo,JTo</textarea>
   </label>
-  <p class="note">Ranges d'exemple, approximatives : remplace-les par celles qui arrivent vraiment à la river. Syntaxe : <span class="mono">QQ+, A5s-A2s, KQo:0.5, AhKh</span>.</p>
+  <p class="note">Ranges d'exemple, approximatives : remplace-les par les tiennes. Syntaxe : <span class="mono">QQ+, A5s-A2s, KQo:0.5, AhKh</span>.</p>
   <div class="row">
     <label>Mises OOP (% pot)<input type="text" id="b0" value="33, 75, 150"></label>
     <label>Mises IP (% pot)<input type="text" id="b1" value="33, 75, 150"></label>
@@ -92,63 +103,74 @@ textarea{min-height:92px;resize:vertical;line-height:1.4}
   <button type="submit" id="go">Résoudre</button>
 </form>
 
+<div class="sol">
 <style>
 .sol{display:grid;gap:14px;min-width:0}
-.stats{display:flex;flex-wrap:wrap;gap:8px 22px}
-.stat{display:grid}
-.stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
-.stat b{font:500 16px var(--mono);font-variant-numeric:tabular-nums}
-.bar{height:3px;background:var(--cell);border-radius:2px;overflow:hidden}
-.bar i{display:block;height:100%;width:0;background:var(--accent)}
+.node{display:grid;gap:14px}
 .crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
-.crumb{background:none;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;cursor:pointer}
-.crumb.cur{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.crumb{background:none;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted);cursor:pointer}
+.crumb:hover{color:var(--ink)}
+.crumb.cur{background:var(--panel2);color:var(--ink);border-color:var(--muted)}
 .sep{color:var(--muted)}
-#info{margin:0}
-.acts{display:flex;flex-wrap:wrap;gap:8px}
-.act{display:grid;grid-template-columns:auto 1fr;column-gap:8px;align-items:center;text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 12px 7px 8px;cursor:pointer;min-width:118px}
-.act:hover{border-color:var(--accent)}
-.act i{grid-row:span 2;width:10px;height:34px;border-radius:3px}
-.act b{font-weight:600;font-size:13px}
-.act span{font:400 12px var(--mono);color:var(--muted)}
-.work{display:grid;grid-template-columns:minmax(0,560px) minmax(260px,1fr);gap:16px;align-items:start}
-@media (max-width:1100px){.work{grid-template-columns:minmax(0,1fr)}}
-.grid{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:2px}
-.cell{position:relative;aspect-ratio:1;border:0;border-radius:3px;padding:0;background:var(--cell);overflow:hidden;cursor:pointer;font:500 clamp(8px,1.35vw,12px) var(--mono);display:grid;place-items:center}
-.cell.out{cursor:default;color:var(--muted);opacity:.5}
-.cell.sel{outline:2px solid var(--ink);outline-offset:-2px}
-.fill{position:absolute;left:0;right:0;bottom:0}
-.lbl{position:relative}
-.tblw{overflow-x:auto}
-table{border-collapse:collapse;width:100%;font:400 12px var(--mono);font-variant-numeric:tabular-nums}
-th,td{padding:4px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
-th:first-child,td:first-child{text-align:left}
-th{font:500 11px var(--display);color:var(--muted)}
-td small{color:var(--muted);font-size:11px}
-.sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}
+.head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px}
+#info{margin:0;font-size:15px}
+#info .who{display:inline-block;background:var(--ink);color:var(--bg);font-weight:600;border-radius:5px;padding:1px 8px;margin-right:6px}
+#info b{font-family:var(--mono);font-weight:500}
+.board{display:flex;gap:6px}
+.card{display:grid;place-items:center;width:42px;height:58px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);border-bottom:3px solid var(--suit);color:var(--suit);font-family:var(--mono);line-height:1}
+.card b{font-size:20px;font-weight:600}
+.card i{font-style:normal;font-size:17px;margin-top:-10px}
+.mix{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--cell)}
+.mix i{display:block;min-width:0}
+.acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px}
+.act{display:grid;gap:1px;text-align:left;background:var(--panel2);border:1px solid var(--line);border-top:3px solid var(--c);border-radius:8px;padding:8px 12px 9px;cursor:pointer}
+.act:hover{border-color:var(--c)}
+.act span{font-size:12px;color:var(--muted)}
+.act b{font:500 21px var(--mono);font-variant-numeric:tabular-nums}
+.act small{font:400 11px var(--mono);color:var(--muted)}
 </style>
-<section class="sol panel" aria-live="polite">
-  <h2>La solution</h2>
-  <div class="stats">
-    <div class="stat"><span>Itérations</span><b id="st-iter">0</b></div>
-    <div class="stat"><span>Exploitabilité</span><b id="st-expl">…</b></div>
-    <div class="stat"><span>EV OOP</span><b id="st-ev0">…</b></div>
-    <div class="stat"><span>EV IP</span><b id="st-ev1">…</b></div>
-    <div class="stat"><span>Combos OOP / IP</span><b id="st-n">…</b></div>
-  </div>
-  <div class="bar"><i id="prog"></i></div>
+<section class="panel node">
   <div class="crumbs" id="crumbs"></div>
-  <p id="info"></p>
-  <div class="acts" id="acts"></div>
-  <div class="work" id="work">
-    <div class="grid" id="grid"></div>
-    <div>
-      <h2 id="dt-title" style="margin-bottom:8px">Détail</h2>
-      <div class="tblw"><table id="detail"></table></div>
-      <p class="note" style="margin-top:10px">Hauteur colorée d'une case : part de la main encore présente dans la range à ce point de l'arbre. Sous chaque fréquence : EV de l'action en bb. L'EV compte le pot gagné moins les jetons investis à la river.</p>
-    </div>
+  <div class="head">
+    <p id="info"></p>
+    <div class="board" id="cards" aria-label="Board"></div>
   </div>
+  <div class="mix" id="mix" aria-hidden="true"></div>
+  <div class="acts" id="acts"></div>
 </section>
+
+<style>
+.work{display:grid;grid-template-columns:minmax(0,600px) minmax(270px,1fr);gap:14px;align-items:start}
+@media (max-width:1140px){.work{grid-template-columns:minmax(0,1fr)}}
+.grid{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:2px}
+.cell{position:relative;aspect-ratio:1;border:0;border-radius:3px;padding:0;background:var(--cell);overflow:hidden;cursor:pointer;color:#fff;font:600 clamp(8px,1.3vw,12.5px) var(--mono);display:grid;place-items:center}
+.cell.out{cursor:default;color:var(--muted);font-weight:400;opacity:.38}
+.cell.sel{box-shadow:inset 0 0 0 2px #fff}
+.fill{position:absolute;left:0;right:0;bottom:0}
+.lbl{position:relative;text-shadow:0 1px 2px rgba(0,0,0,.55)}
+.dhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}
+.dhead b{font:600 24px var(--mono)}
+.dhead span{font-size:12px;color:var(--muted);text-align:right}
+.crow{display:grid;grid-template-columns:54px minmax(0,1fr) 46px;gap:10px;align-items:center;padding:4px 0;border-top:1px solid var(--line);font:400 12.5px var(--mono);font-variant-numeric:tabular-nums}
+.crow .ev{text-align:right}
+.sbar{display:flex;height:20px;border-radius:4px;overflow:hidden;background:var(--cell)}
+.sbar i{display:grid;place-items:center;min-width:0;overflow:hidden;font-style:normal;font-size:11px;font-weight:500;color:#fff}
+.chead{display:grid;grid-template-columns:54px minmax(0,1fr) 46px;gap:10px;font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding-bottom:4px}
+.chead span:last-child{text-align:right}
+</style>
+<div class="work" id="work">
+  <section class="panel">
+    <div class="grid" id="grid"></div>
+    <p class="note" style="margin-top:10px">Survole une case pour voir ses combos, clique pour la garder affichée. La hauteur colorée indique la part de la main encore présente dans la range à ce point de l'arbre.</p>
+  </section>
+  <section class="panel">
+    <div class="dhead"><b id="dt-name"></b><span id="dt-sub"></span></div>
+    <div class="chead"><span>Combo</span><span>Stratégie</span><span>EV (bb)</span></div>
+    <div id="detail"></div>
+    <p class="note" style="margin-top:10px">Survole un segment pour voir l'EV de cette action. L'EV compte le pot gagné moins les jetons investis à la river.</p>
+  </section>
+</div>
+</div>
 
 </div>
 </div>
