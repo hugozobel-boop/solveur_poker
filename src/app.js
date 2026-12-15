@@ -1,13 +1,14 @@
-// Interface : saisie du spot, matrice 13x13, navigation dans l arbre
+// Interface : saisie rapide du spot, matrice 13x13, navigation dans l arbre
 (function () {
   const $ = id => document.getElementById(id);
   const SYM = { c: "♣", d: "♦", h: "♥", s: "♠" };
   const cardTxt = c => '<span class="cd s-' + SUITS[c & 3] + '">' + RANKS[c >> 2] + SYM[SUITS[c & 3]] + '</span>';
   const cardTile = c => '<span class="card s-' + SUITS[c & 3] + '"><b>' + RANKS[c >> 2] + '</b><i>' + SYM[SUITS[c & 3]] + '</i></span>';
   const fmt = x => (Math.round(x * 100) / 100).toString();
-  const who = p => p ? "IP" : "OOP";
+  let names = ["OOP", "IP"];
+  const who = p => names[p];
   const cname = k => { const i = Math.floor(k / 13), j = k % 13; return i === j ? RANKS[12 - i] + RANKS[12 - i] : i < j ? RANKS[12 - i] + RANKS[12 - j] + "s" : RANKS[12 - j] + RANKS[12 - i] + "o"; };
-  const FIELDS = ["board", "pot", "stack", "r0", "r1", "b0", "b1", "x0", "x1", "maxr", "iters", "target"];
+  const FIELDS = ["board", "pot", "stack", "r0", "r1", "b0", "b1", "x0", "x1", "maxr", "iters", "target", "scen", "line"];
   let solver = null, path = [], running = false, stopFlag = false, selKey = null, lastExpl = null, maxIt = 600, cur = null;
 
   try {
@@ -131,9 +132,141 @@
       return '<div class="crow"' + (v.reach[p][x] < 0.005 ? ' style="opacity:.4"' : '') + '><span>' + cardTxt(hd.a) + cardTxt(hd.b) + '</span><span class="sbar">' + segs + '</span><span class="ev">' + (ev == null ? "–" : ev.toFixed(2)) + '</span></div>';
     }).join("");
   }
+  // ----- Saisie rapide du spot : scénarios, board cliquable, éditeur de ranges -----
+  const R = {
+    btnOpen: "22+,A2s+,K2s+,Q4s+,J6s+,T6s+,96s+,85s+,75s+,64s+,54s,A4o+,K8o+,Q9o+,J9o+,T8o+,98o",
+    coOpen: "22+,A2s+,K5s+,Q8s+,J8s+,T7s+,97s+,86s+,75s+,65s,54s,ATo+,KTo+,QTo+,JTo",
+    utgOpen: "55+,A2s+,K8s+,Q9s+,J9s+,T9s,98s,87s,76s,65s,AJo+,KQo",
+    sbOpen: "22+,A2s+,K4s+,Q6s+,J7s+,T7s+,96s+,86s+,75s+,65s,54s,A7o+,K9o+,Q9o+,J9o+,T9o",
+    bbVsBtn: "99-22,TT:0.5,AJs-A2s,KQs-K2s,QJs-Q2s,JTs-J4s,T9s-T6s,98s-95s,87s-84s,76s-74s,65s-63s,54s-53s,43s,AJo-A4o,KQo-K8o,QJo-Q9o,JTo-J9o,T9o-T8o,98o,87o",
+    bbVsCo: "TT-22,AJs-A2s,KQs-K3s,QJs-Q6s,JTs-J7s,T9s-T7s,98s-96s,87s-85s,76s-75s,65s-64s,54s,AJo-A8o,KQo-KTo,QJo-QTo,JTo",
+    bbVsUtg: "TT-22,AQs-A2s,KQs-K7s,QJs-Q9s,JTs-J8s,T9s-T8s,98s-97s,87s-86s,76s-75s,65s,54s,AQo-AJo,KQo",
+    bbVsSb: "TT-22,AJs-A2s,KQs-K2s,QJs-Q4s,JTs-J6s,T9s-T6s,98s-96s,87s-85s,76s-74s,65s-64s,54s,43s,AJo-A2o,KQo-K7o,QJo-Q8o,JTo-J8o,T9o-T8o,98o,87o",
+    bb3b: "QQ+,JJ:0.7,TT:0.5,AKs,AQs,AJs:0.5,ATs:0.5,A5s-A2s:0.5,KQs:0.6,KJs:0.5,KTs:0.4,QJs:0.4,JTs:0.4,T9s:0.4,98s:0.3,87s:0.3,76s:0.3,65s:0.3,AKo,AQo:0.6,AJo:0.3,KQo:0.3",
+    btnCallBb: "JJ-33,QQ:0.4,AQs-A8s,A5s-A3s,KQs-K9s,QJs-Q9s,JTs-J9s,T9s-T8s,98s,87s,76s,65s,AQo,AJo:0.5,KQo,KJo:0.3,AKo:0.3",
+    sb3b: "88+,ATs+,A5s-A4s,KTs+,QTs+,JTs,T9s:0.5,AQo+,AJo:0.5,KQo:0.5",
+    btnCallSb: "JJ-55,QQ:0.5,AQs-ATs,A5s-A4s:0.5,KQs-KTs,QJs-QTs,JTs,T9s,98s,87s:0.5,76s:0.5,AQo,KQo:0.5,AKo:0.3",
+    btn3b: "QQ+,JJ:0.6,TT:0.4,AKs,AQs:0.6,AJs:0.5,A5s-A4s:0.7,KQs:0.5,KJs:0.4,QJs:0.3,JTs:0.3,T9s:0.3,AKo,AQo:0.5,KQo:0.2",
+    coCall: "JJ-66,QQ:0.5,AQs-ATs,A5s:0.5,KQs-KJs,KTs:0.5,QJs,JTs,T9s,98s:0.5,AQo:0.6,AKo:0.3"
+  };
+  const SCEN = {
+    "btn-bb": { n: ["BB", "BTN"], pot: 5.5, stack: 97.5, r: [R.bbVsBtn, R.btnOpen] },
+    "co-bb": { n: ["BB", "CO"], pot: 5.5, stack: 97.5, r: [R.bbVsCo, R.coOpen] },
+    "utg-bb": { n: ["BB", "UTG"], pot: 5.5, stack: 97.5, r: [R.bbVsUtg, R.utgOpen] },
+    "sb-bb": { n: ["SB", "BB"], pot: 6, stack: 97, r: [R.sbOpen, R.bbVsSb] },
+    "3b-bb-btn": { n: ["BB", "BTN"], pot: 22.5, stack: 89, r: [R.bb3b, R.btnCallBb] },
+    "3b-sb-btn": { n: ["SB", "BTN"], pot: 23, stack: 89, r: [R.sb3b, R.btnCallSb] },
+    "3b-btn-co": { n: ["CO", "BTN"], pot: 16.5, stack: 92.5, r: [R.coCall, R.btn3b] }
+  };
+  const LINES = { xx: [0, 0], bx: [.33, 0], xb: [0, .75], bb: [.33, .75], hh: [.75, .75] };
+  const SIZ = { simple: ["75", "60"], std: ["33, 75, 150", "60"], full: ["25, 50, 75, 125, 200", "50, 100"] };
+  const cellOf = (a, b) => { const i = 12 - (a >> 2), j = 12 - (b >> 2); return i === j ? i * 13 + i : (a & 3) === (b & 3) ? i * 13 + j : j * 13 + i; };
+  const ccount = k => { const i = Math.floor(k / 13), j = k % 13; return i === j ? 6 : i < j ? 4 : 12; };
+  function classWeights(txt) {
+    const w = new Float64Array(169);
+    for (const [key, x] of parseRange(txt)) { const k = cellOf(Math.floor(key / 52), key % 52); w[k] += x / ccount(k); }
+    return w;
+  }
+  const toText = w => Array.from(w, (x, k) => x < 0.005 ? null : cname(k) + (x > 0.995 ? "" : ":" + parseFloat(x.toFixed(2)))).filter(Boolean).join(",");
+  const combos = w => w.reduce((s, x, k) => s + x * ccount(k), 0);
+  function setNames() {
+    const s = SCEN[$("scen").value];
+    names = s ? s.n.slice() : ["OOP", "IP"];
+    $("st-l0").textContent = "EV " + names[0]; $("st-l1").textContent = "EV " + names[1];
+  }
+  function applyLine() {
+    const s = SCEN[$("scen").value]; if (!s) return;
+    let pot = s.pot, stack = s.stack;
+    for (const f of LINES[$("line").value] || [0, 0]) { const bet = Math.min(stack, pot * f); pot += 2 * bet; stack -= bet; }
+    $("pot").value = Math.round(pot * 10) / 10; $("stack").value = Math.round(stack * 10) / 10;
+  }
+  function applyScen() {
+    setNames();
+    const s = SCEN[$("scen").value]; if (!s) { updateRanges(); return; }
+    $("r0").value = s.r[0]; $("r1").value = s.r[1];
+    applyLine(); updateRanges();
+  }
+  function updateRanges() {
+    for (const p of [0, 1]) {
+      $("rn" + p).textContent = names[p] + (p ? " · dernier de parole" : " · premier de parole");
+      try {
+        const w = classWeights($("r" + p).value), c = combos(w);
+        $("mini" + p).innerHTML = Array.from(w, x => '<i' + (x > 0.005 ? ' style="background:rgba(233,237,241,' + (0.25 + 0.75 * x).toFixed(2) + ')"' : '') + '></i>').join("");
+        $("rs" + p).textContent = Math.round(c) + " combos · " + (100 * c / 1326).toFixed(1) + " %";
+      } catch (e) { $("rs" + p).textContent = "Range illisible : " + e.message; }
+    }
+  }
+  // board cliquable
+  let bd = [];
+  function drawBoard() {
+    let h = "";
+    for (let i = 0; i < 5; i++) h += i < bd.length ? '<span class="slot on s-' + SUITS[bd[i] & 3] + '">' + RANKS[bd[i] >> 2] + SYM[SUITS[bd[i] & 3]] + '</span>' : '<span class="slot"></span>';
+    $("slots").innerHTML = h;
+    h = "";
+    for (const su of [3, 2, 1, 0]) for (let r = 12; r >= 0; r--) { const c = r * 4 + su; h += '<button type="button" class="s-' + SUITS[su] + (bd.includes(c) ? ' on' : '') + '" data-c="' + c + '" aria-label="' + cardStr(c) + '">' + RANKS[r] + '</button>'; }
+    $("deck").innerHTML = h;
+    $("board").value = bd.map(cardStr).join(" ");
+    showBoard();
+  }
+  $("deck").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const c = +b.dataset.c, i = bd.indexOf(c);
+    if (i >= 0) bd.splice(i, 1); else if (bd.length < 5) bd.push(c); else return;
+    drawBoard();
+  });
+  $("bd-clear").addEventListener("click", () => { bd = []; drawBoard(); });
+  $("bd-rand").addEventListener("click", () => {
+    const d = Array.from({ length: 52 }, (_, i) => i);
+    for (let i = 51; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[d[i], d[j]] = [d[j], d[i]]; }
+    bd = d.slice(0, 5); drawBoard();
+  });
+  // éditeur de range
+  let edP = 0, edW = new Float64Array(169), paint = null;
+  function drawEd() {
+    $("egrid").innerHTML = Array.from(edW, (x, k) => '<div data-k="' + k + '" style="background:' + (x > 0.005 ? 'rgba(233,237,241,' + (0.2 + 0.75 * x).toFixed(2) + ')' : 'var(--cell)') + ';color:' + (x > 0.5 ? 'var(--bg)' : x > 0.005 ? 'var(--ink)' : 'var(--muted)') + '">' + cname(k) + '</div>').join("");
+    const c = combos(edW); $("ed-count").textContent = Math.round(c) + " combos · " + (100 * c / 1326).toFixed(1) + " %";
+  }
+  function openEd(p) {
+    edP = p; $("ed-title").textContent = "Range " + names[p] + (p ? " (dernier de parole)" : " (premier de parole)");
+    try { edW = classWeights($("r" + p).value); } catch (e) { edW = new Float64Array(169); }
+    $("ed-txt").value = ""; drawEd(); $("ov").hidden = false;
+  }
+  const brush = () => +$("ed-w").value / 100;
+  const cellAt = e => { const el = document.elementFromPoint(e.clientX, e.clientY); return el && el.closest ? el.closest("#egrid div") : null; };
+  $("egrid").addEventListener("pointerdown", e => {
+    const c = cellAt(e); if (!c) return; e.preventDefault();
+    const k = +c.dataset.k; paint = Math.abs(edW[k] - brush()) < 0.01 ? 0 : brush(); edW[k] = paint; drawEd();
+  });
+  $("egrid").addEventListener("pointermove", e => {
+    if (paint == null) return; const c = cellAt(e); if (!c) return;
+    const k = +c.dataset.k; if (edW[k] !== paint) { edW[k] = paint; drawEd(); }
+  });
+  window.addEventListener("pointerup", () => { paint = null; });
+  $("ed-w").addEventListener("input", () => { $("ed-wv").textContent = $("ed-w").value + " %"; });
+  $("ed-clear").addEventListener("click", () => { edW = new Float64Array(169); drawEd(); });
+  $("ed-read").addEventListener("click", () => { try { edW = classWeights($("ed-txt").value); drawEd(); } catch (e) { $("ed-count").textContent = e.message; } });
+  $("ed-cancel").addEventListener("click", () => { $("ov").hidden = true; });
+  $("ov").addEventListener("click", e => { if (e.target === $("ov")) $("ov").hidden = true; });
+  $("ed-ok").addEventListener("click", () => { $("r" + edP).value = toText(edW); updateRanges(); $("ov").hidden = true; });
+  document.querySelectorAll(".rng").forEach(b => b.addEventListener("click", () => openEd(+b.dataset.p)));
+  $("r0").addEventListener("change", updateRanges); $("r1").addEventListener("change", updateRanges);
+  $("scen").addEventListener("change", applyScen);
+  $("line").addEventListener("change", applyLine);
+  function markSizing() { document.querySelectorAll("#sizing .btn").forEach(b => b.classList.toggle("on", SIZ[b.dataset.s][0] === $("b0").value && $("b1").value === $("b0").value)); }
+  $("sizing").addEventListener("click", e => {
+    const b = e.target.closest(".btn"); if (!b) return; const s = SIZ[b.dataset.s];
+    $("b0").value = $("b1").value = s[0]; $("x0").value = $("x1").value = s[1]; markSizing();
+  });
+  $("b0").addEventListener("change", markSizing); $("b1").addEventListener("change", markSizing);
+  function initSetup() {
+    setNames();
+    if (!$("r0").value.trim() || !$("r1").value.trim()) applyScen(); else updateRanges();
+    try { bd = parseBoard($("board").value); } catch (e) { bd = []; }
+    drawBoard(); markSizing();
+  }
+
   $("spot").addEventListener("submit", e => { e.preventDefault(); solve(); });
-  $("board").addEventListener("input", showBoard);
-  $("crumbs").addEventListener("click", e => { const b = e.target.closest(".crumb"); if (b) { path = path.slice(0, +b.dataset.i); render(); } });
+    $("crumbs").addEventListener("click", e => { const b = e.target.closest(".crumb"); if (b) { path = path.slice(0, +b.dataset.i); render(); } });
   $("acts").addEventListener("click", e => { const b = e.target.closest(".act"); if (b) { path.push(+b.dataset.a); render(); } });
   $("grid").addEventListener("click", e => {
     const b = e.target.closest("button.cell"); if (!b) return;
@@ -142,5 +275,5 @@
   });
   $("grid").addEventListener("mouseover", e => { const b = e.target.closest("button.cell"); if (b) detail(+b.dataset.k); });
   $("grid").addEventListener("mouseleave", () => { if (selKey != null) detail(selKey); });
-  showBoard(); solve();
+  initSetup(); solve();
 })();
