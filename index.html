@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Solveur river heads-up</title>
-<meta name="claude:search" content="Solveur de poker Texas Hold'em pour les spots river en heads-up. L'outil calcule la stratégie d'équilibre (GTO) par CFR. Interface sombre : on choisit une situation préflop, on clique les cartes du board et on peint les ranges à la souris ; matrice 13x13 colorée par action (rouge pour miser, vert pour check ou call, bleu pour fold), barre de fréquences, EV de chaque combo et navigation dans l'arbre de mises. Outil d'étude de type solver GTO.">
+<title>Solveur postflop heads-up</title>
+<meta name="claude:search" content="Solveur de poker Texas Hold'em pour les spots postflop en heads-up : flop, turn ou river. L'outil calcule la stratégie d'équilibre (GTO) par CFR. Interface sombre : on choisit une situation préflop, on clique les cartes du board et on peint les ranges à la souris ; matrice 13x13 colorée par action (rouge pour miser, vert pour check ou call, bleu pour fold), barre de fréquences, EV de chaque combo, et déroulé de la main street par street en choisissant les actions puis les cartes suivantes. Outil d'étude de type solver GTO.">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 /* Plan : thème sombre unique, neutres ardoise sans accent coloré ; la couleur est réservée aux actions (bleu fold, vert check/call, rouges de plus en plus profonds pour les mises). Barre du haut, réglages à gauche, solution à droite. */
@@ -40,13 +40,14 @@ button,input,textarea{font:inherit;color:inherit}
 @media (max-width:920px){.cols{grid-template-columns:minmax(0,1fr)}}
 </style>
 <header class="top">
-  <h1>Solveur river heads-up<small>Texas Hold'em, stratégie d'équilibre à deux joueurs</small></h1>
+  <h1>Solveur postflop heads-up<small>Texas Hold'em, stratégie d'équilibre à deux joueurs</small></h1>
   <div class="stats" aria-live="polite">
     <div class="stat"><span>Itérations</span><b id="st-iter">0</b></div>
     <div class="stat"><span>Exploitabilité</span><b id="st-expl">…</b></div>
     <div class="stat"><span id="st-l0">EV OOP</span><b id="st-ev0">…</b></div>
     <div class="stat"><span id="st-l1">EV IP</span><b id="st-ev1">…</b></div>
     <div class="stat"><span>Combos</span><b id="st-n">…</b></div>
+    <div class="stat"><span>Arbre</span><b id="st-tree">…</b></div>
   </div>
 </header>
 <div class="bar"><i id="prog"></i></div>
@@ -68,6 +69,7 @@ textarea{min-height:70px;resize:vertical;line-height:1.4}
 .btn.on,.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .slots{display:flex;gap:5px;align-items:center}
 .slot{display:grid;place-items:center;width:34px;height:44px;border-radius:5px;background:var(--bg);border:1px dashed var(--line);font:600 14px var(--mono);color:var(--suit,var(--muted))}
+.slot.opt{opacity:.45}
 .slot.on{border:1px solid var(--line);border-bottom:3px solid var(--suit);background:var(--panel2)}
 .labrow{display:flex;align-items:center;justify-content:space-between;gap:8px}
 form>*,.lab>*{min-width:0}
@@ -75,6 +77,7 @@ form>*,.lab>*{min-width:0}
 .deck button{aspect-ratio:1/1.2;border:0;border-radius:3px;background:var(--panel2);color:var(--suit);font:600 11px var(--mono);padding:0;cursor:pointer}
 .deck button:hover{outline:1px solid var(--suit)}
 .deck button.on{background:var(--suit);color:var(--bg)}
+.deck button:disabled{opacity:.2;cursor:default;outline:0}
 .rng{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;cursor:pointer;text-align:left}
 .rng:hover{border-color:var(--muted)}
 .mini{display:grid;grid-template-columns:repeat(13,4px);gap:1px}
@@ -91,7 +94,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 </style>
 <form class="panel" id="spot" autocomplete="off" novalidate>
   <h2 class="ttl">Le spot</h2>
-  <label>Situation préflop (6-max, 100 bb)
+  <label>Situation préflop (6-max)
     <select id="scen">
       <option value="btn-bb">BTN ouvre, BB paie</option>
       <option value="co-bb">CO ouvre, BB paie</option>
@@ -103,7 +106,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
       <option value="custom">Personnalisé (rien n'est prérempli)</option>
     </select>
   </label>
-  <label>Action avant la river
+  <label>Action avant la street étudiée
     <select id="line">
       <option value="xx">Flop et turn checkés</option>
       <option value="bx">Mise flop 33 % payée, turn checké</option>
@@ -112,11 +115,16 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
       <option value="hh">Mise flop 75 % puis turn 75 %, payées</option>
     </select>
   </label>
-  <div class="lab"><span class="labrow"><span>Board : clique 5 cartes</span><span class="chips"><button type="button" class="btn" id="bd-rand">Au hasard</button><button type="button" class="btn" id="bd-clear">Vider</button></span></span>
+  <div class="lab"><span class="labrow"><span>Board : 3, 4 ou 5 cartes · <span id="bd-what"></span></span><span class="chips"><button type="button" class="btn" id="bd-clear">Vider</button></span></span>
     <div class="slots" id="slots"></div>
     <div class="deck" id="deck"></div>
+    <span class="chips"><span style="align-self:center">Au hasard :</span><button type="button" class="btn" data-rand="3">Flop</button><button type="button" class="btn" data-rand="4">Turn</button><button type="button" class="btn" data-rand="5">River</button></span>
   </div>
   <input type="hidden" id="board" value="Ks 8h 4d 2c Js">
+  <div class="row">
+    <label>Tapis de départ (bb)<input type="number" id="depth" value="100" min="5" max="400" step="1"></label>
+    <label class="chk" style="align-self:end;padding-bottom:6px"><input type="checkbox" id="ante"> Ante (1 bb au pot)</label>
+  </div>
   <div class="row">
     <label>Pot (bb)<input type="number" id="pot" value="22.8" min="0.1" step="0.1"></label>
     <label>Tapis restant (bb)<input type="number" id="stack" value="88.9" min="0" step="0.1"></label>
@@ -127,24 +135,25 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
   </div>
   <div class="lab"><span>Tailles de mise</span>
     <div class="chips" id="sizing">
-      <button type="button" class="btn" data-s="simple">Simple · 75 %</button>
-      <button type="button" class="btn" data-s="std">Standard · 33 / 75 / 150 %</button>
-      <button type="button" class="btn" data-s="full">Complet · 5 tailles</button>
+      <button type="button" class="btn" data-s="simple">Rapide · 1 taille</button>
+      <button type="button" class="btn" data-s="std">Standard · 2 à 3 tailles</button>
+      <button type="button" class="btn" data-s="full">Complet · 3 à 4 tailles</button>
     </div>
   </div>
   <details>
     <summary>Réglages avancés</summary>
     <div class="adv">
       <div class="row">
-        <label>Mises OOP (% pot)<input type="text" id="b0" value="33, 75, 150"></label>
-        <label>Mises IP (% pot)<input type="text" id="b1" value="33, 75, 150"></label>
+        <label>Mises au flop (% pot)<input type="text" id="bf" value="33, 75"></label>
+        <label>Mises au turn (% pot)<input type="text" id="bt" value="50, 100"></label>
       </div>
       <div class="row">
-        <label>Relances OOP (% pot)<input type="text" id="x0" value="60"></label>
-        <label>Relances IP (% pot)<input type="text" id="x1" value="60"></label>
+        <label>Mises à la river (% pot)<input type="text" id="br" value="33, 75, 150"></label>
+        <label>Relances (% pot)<input type="text" id="rx" value="60"></label>
       </div>
+      <p class="note">Au plus 4 tailles de mise et 3 de relance par street. Plus il y en a, plus le calcul est long.</p>
       <div class="row">
-        <label>Relances max<input type="number" id="maxr" value="3" min="0" max="5" step="1"></label>
+        <label>Relances max<input type="number" id="maxr" value="2" min="0" max="5" step="1"></label>
         <label class="chk" style="align-self:end;padding-bottom:6px"><input type="checkbox" id="allin" checked> All-in autorisé</label>
       </div>
       <div class="row">
@@ -155,7 +164,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
       <label>Range IP en texte<textarea id="r1" spellcheck="false"></textarea></label>
     </div>
   </details>
-  <p class="note">Les ranges préremplies sont des ranges préflop approximatives. Elles ne sont pas réduites par l'action au flop et au turn : retire à la souris les mains qui auraient foldé.</p>
+  <p class="note">Les ranges préremplies sont des ranges préflop approximatives pour 100 bb. Si tu pars du turn ou de la river, elles ne sont pas réduites par l'action précédente : pars plutôt du flop, ou retire à la souris les mains qui auraient foldé. Un flop avec des ranges larges demande plusieurs minutes.</p>
   <p id="err" role="alert"></p>
   <button type="submit" id="go">Résoudre</button>
 </form>
@@ -184,6 +193,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .act:hover{border-color:var(--c)}
 .act span{font-size:12px;color:var(--muted)}
 .act b{font:500 21px var(--mono);font-variant-numeric:tabular-nums}
+.pick{display:grid;gap:8px;max-width:420px}
 .act small{font:400 11px var(--mono);color:var(--muted)}
 </style>
 <section class="panel node">
@@ -194,6 +204,10 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
   </div>
   <div class="mix" id="mix" aria-hidden="true"></div>
   <div class="acts" id="acts"></div>
+  <div class="pick" id="pick" hidden>
+    <div class="deck" id="pickdeck"></div>
+    <span class="chips"><button type="button" class="btn" id="pick-rand">Carte au hasard</button></span>
+  </div>
 </section>
 
 <style>
@@ -224,7 +238,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
     <div class="dhead"><b id="dt-name"></b><span id="dt-sub"></span></div>
     <div class="chead"><span>Combo</span><span>Stratégie</span><span>EV (bb)</span></div>
     <div id="detail"></div>
-    <p class="note" style="margin-top:10px">Survole un segment pour voir l'EV de cette action. L'EV compte le pot gagné moins les jetons investis à la river.</p>
+    <p class="note" style="margin-top:10px">Survole un segment pour voir l'EV de cette action. L'EV compte le pot gagné moins les jetons investis depuis la street de départ.</p>
   </section>
 </div>
 </div>
@@ -256,6 +270,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 </div>
 
 <script src="src/solver.js"></script>
+<script src="src/engine_wasm.js"></script>
 <script src="src/app.js"></script>
 </body>
 </html>

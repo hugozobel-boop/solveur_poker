@@ -4,7 +4,7 @@
   "private": true,
   "description": "Solveur GTO de poker Texas Hold'em, heads-up postflop, dans le navigateur",
   "scripts": {
-    "test": "node test/solver.test.js",
+    "test": "node test/solver.test.js && node engine/wasm_test.js",
     "start": "npx --yes serve ."
   }
 }
