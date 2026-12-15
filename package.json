@@ -1,0 +1,10 @@
+{
+  "name": "solveur-poker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Solveur GTO de poker Texas Hold'em, heads-up postflop, dans le navigateur",
+  "scripts": {
+    "test": "node test/solver.test.js",
+    "start": "npx --yes serve ."
+  }
+}
