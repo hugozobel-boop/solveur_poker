@@ -8,7 +8,7 @@
   let names = ["OOP", "IP"];
   const who = p => names[p];
   const cname = k => { const i = Math.floor(k / 13), j = k % 13; return i === j ? RANKS[12 - i] + RANKS[12 - i] : i < j ? RANKS[12 - i] + RANKS[12 - j] + "s" : RANKS[12 - j] + RANKS[12 - i] + "o"; };
-  const FIELDS = ["board", "hero", "pre", "hpos", "depth", "pot", "stack", "r0", "r1", "bf", "bt", "br", "rx", "maxr", "samp"];
+  const FIELDS = ["board", "hero", "pre", "hpos", "depth", "vdepth", "pot", "stack", "r0", "r1", "bf", "bt", "br", "rx", "maxr", "samp"];
   const STREET = ["flop", "turn", "river"];
   let solver = null, path = [], rootBoard = [], running = false, stopFlag = false, selKey = null, stats = null, maxIt = 600, cur = null, wasm = null;
   let hero = [], heroSide = null, heroIdx = -1, decisions = [], pres = null;
@@ -16,11 +16,11 @@
   let stages = [], curCfg = null, curCard = null, replay = null, replayNote = "", wasmBytes = null, importHead = "";
 
   try {
-    const sv = JSON.parse(localStorage.getItem("solveur-main-v3") || "null");
-    if (sv) { FIELDS.forEach(f => { if (typeof sv[f] === "string") $(f).value = sv[f]; }); for (const c of ["allin", "ante"]) if (typeof sv[c] === "boolean") $(c).checked = sv[c]; }
+    const sv = JSON.parse(localStorage.getItem("solveur-main-v4") || "null");
+    if (sv) { FIELDS.forEach(f => { if (typeof sv[f] === "string") $(f).value = sv[f]; }); if (typeof sv.allin === "boolean") $("allin").checked = sv.allin; }
   } catch (e) {}
   function save() {
-    try { const o = { allin: $("allin").checked, ante: $("ante").checked }; FIELDS.forEach(f => o[f] = $(f).value); localStorage.setItem("solveur-main-v3", JSON.stringify(o)); } catch (e) {}
+    try { const o = { allin: $("allin").checked, ante: $("ante").checked }; FIELDS.forEach(f => o[f] = $(f).value); localStorage.setItem("solveur-main-v4", JSON.stringify(o)); } catch (e) {}
   }
   function parseBoardN(txt) {
     const m = txt.replace(/[\s,]/g, "");
@@ -148,7 +148,7 @@
       heroIdx = heroSide != null ? solver.hands[heroSide].findIndex(h => (h.a === hero[0] && h.b === hero[1]) || (h.a === hero[1] && h.b === hero[0])) : -1;
       maxIt = DEF[cfg.board.length][0]; const target = DEF[cfg.board.length][1];
       const tStart = performance.now(); let nextCheck = 20;
-      drawCrumbs(); showStats(tStart);
+      drawCrumbs(); showStats(tStart); drawTable(cfg.pot, [0, 0], 0, -1);
       setTimeout(function step() {
         const t0 = performance.now(); let checked = false;
         do {
@@ -187,6 +187,18 @@
     try { cfg = stageCfg(rootBoard.concat([c]), v.pot, Math.max(0, curCfg.stack - v.node.c[0]), ranges); } catch (e) { $("err").textContent = e.message; return; }
     stages.push({ solver, path, rootBoard, heroIdx, stats, cfg: curCfg, card: curCard });
     runStage(cfg, (nb === 3 ? "Turn " : "River ") + RANKS[c >> 2] + SYM[SUITS[c & 3]]);
+  }
+  // pot au centre, tapis restants et mises de la street de chaque côté
+  function drawTable(pot, c, base, actor) {
+    const rem = [0, 1].map(p => Math.max(0, curCfg.stack - c[p]));
+    for (const p of [0, 1]) {
+      const bet = c[p] - base, el = $("pb" + p);
+      el.className = "seat" + (actor === p ? " turn" : "");
+      el.innerHTML = '<span class="sn">' + who(p) + (heroSide === p ? " · toi" : "") + '</span><b>' + fmt(rem[p]) + ' bb</b>' + (bet > 0.001 ? '<span class="bet">mise ' + fmt(bet) + '</span>' : '<small>tapis restant</small>');
+    }
+    $("potv").textContent = fmt(pot) + " bb";
+    $("potbar").style.width = Math.min(100, 100 * pot / (pot + rem[0] + rem[1])).toFixed(1) + "%";
+    $("pots").textContent = "tapis restant = " + (Math.min(rem[0], rem[1]) / pot).toFixed(1) + " fois le pot";
   }
   function drawCrumbs() {
     const all = stages.map(s => ({ path: s.path, card: s.card })).concat([{ path, card: curCard }]);
@@ -254,6 +266,7 @@
     showBoard(bnow); showStats(tStart);
     drawCrumbs(); $("replay-note").textContent = replayNote; $("replay-note").hidden = !replayNote;
     $("pick").hidden = true; $("advice").hidden = true; drawBilan();
+    drawTable(v.pot, nd.c, nd.base || 0, nd.terminal || nd.chance ? -1 : nd.player);
     const mine = heroSide != null && heroIdx >= 0;
     if (nd.terminal || nd.chance) {
       cur = null; $("acts").innerHTML = ""; $("mix").hidden = true; $("work").hidden = true;
@@ -271,7 +284,7 @@
     $("work").hidden = false; $("mix").hidden = false;
     const p = nd.player, np = solver.n[p], nA = nd.actions.length, toCall = nd.c[1 - p] - nd.c[p];
     const me = mine && p === heroSide;
-    $("info").innerHTML = '<span class="who">' + who(p) + (me ? ' · toi' : '') + '</span>' + (me ? 'À toi de parler ' : mine ? 'Ton adversaire parle ' : 'doit parler ') + ["au flop", "au turn", "à la river"][bnow.length - 3] + ' · pot <b>' + fmt(v.pot) + ' bb</b>' + (toCall > 1e-4 ? ' · <b>' + fmt(toCall) + ' bb</b> à payer' : '');
+    $("info").innerHTML = '<span class="who">' + who(p) + (me ? ' · toi' : '') + '</span>' + (me ? 'À toi de parler ' : mine ? 'Ton adversaire parle ' : 'doit parler ') + ["au flop", "au turn", "à la river"][bnow.length - 3] + (toCall > 1e-4 ? ' · <b>' + fmt(toCall) + ' bb</b> à payer pour un pot de ' + fmt(v.pot) + ' bb (il faut gagner ' + Math.round(100 * toCall / (v.pot + toCall)) + ' % du temps)' : '');
     let wsum = 0; const tot = new Array(nA).fill(0);
     for (let x = 0; x < np; x++) { wsum += v.weight[x]; for (let a = 0; a < nA; a++) tot[a] += v.weight[x] * v.strat[a * np + x]; }
     const pct = tot.map(t => wsum > 0 ? 100 * t / wsum : 0);
@@ -458,7 +471,8 @@
   const call3bRange = (o, t) => memo("c3" + o + t, () => { const ch = classWeights(o <= 1 ? R.callEarly : o === 2 ? R.callCo : o === 3 ? (t === 4 ? R.callBtnSb : R.callBtnBb) : R.callSb), op = rfiW(o); return ch.map((x, k) => Math.min(x, op[k])); });
   const PF_MAX = 15;   // en dessous de cette profondeur, le préflop se joue en tapis ou fold
   const JAM_MAX = 25;  // jusqu'à cette profondeur, le 3-bet à tapis est proposé face à une relance
-  const depthNow = () => parseFloat($("depth").value) || 40;
+  // tapis effectif : le plus petit des deux, seul compte ce que les deux joueurs peuvent perdre
+  const depthNow = () => { const a = parseFloat($("depth").value) || 40, b = parseFloat($("vdepth").value) || a; return Math.min(a, b); };
   const openSize = o => o === 4 ? 3 : depthNow() <= 25 ? 2 : 2.2;
   const tbSize = (t, o) => Math.round(openSize(o) * (t >= 4 ? (o === 4 ? 3 : 4) : 3) * 10) / 10;
   const nashCache = {};
@@ -538,10 +552,22 @@
     return out;
   }
   let bd = [];
+  const optColor = o => o === "f" ? "var(--a-fold)" : o === "c" || o === "k" ? "var(--a-pass)" : o === "a" || o === "j" ? "var(--a-b4)" : "var(--a-b2)";
   function drawPre() {
-    const hp = +$("hpos").value, st = preState($("pre").value); pres = st;
-    $("plog").innerHTML = st.log.map(x => '<span class="pchip' + (x.s === hp ? ' me' : '') + '">' + SEATS[x.s] + (x.s === hp ? ' (toi)' : '') + ' · ' + actName(x.a, x.s, x).toLowerCase() + '</span>').join("");
-    $("pbtns").innerHTML = "";
+    const acts = $("pre").value, hp = +$("hpos").value, st = preState(acts); pres = st;
+    $("eff-note").textContent = "Tapis effectif " + depthNow() + " bb (le plus petit des deux). Ante de 1 bb toujours comptée.";
+    // une colonne par décision, dans l'ordre : toutes les options restent visibles, cliquer sur une autre reprend la main à cet endroit
+    let h = "";
+    for (let n = 0; n <= acts.length; n++) {
+      const sx = n < acts.length ? preState(acts.slice(0, n)) : st;
+      if (sx.seat == null) break;
+      const me = sx.seat === hp, fr = me ? preFreq(sx) : null;
+      h += '<div class="pstep' + (n === acts.length ? ' cur' : '') + '"><h3>' + SEATS[sx.seat] + (me ? '<small>toi</small>' : '') + '</h3>' +
+        sx.opts.map(o => '<button type="button" class="popt' + (acts[n] === o ? ' on' : '') + '" data-n="' + n + '" data-a="' + o + '" style="--c:' + optColor(o) + '"><span>' + actName(o, sx.seat, sx) + '</span>' + (fr && !fr.both && fr[o] != null ? '<small>' + Math.round(100 * fr[o]) + ' %</small>' : '') + '</button>').join("") + '</div>';
+    }
+    if (st.done) h += '<div class="pstep pend"><h3>Flop</h3><span class="note">' + st.names.join(" contre ") + '<br>pot ' + st.pot + ' bb</span></div>';
+    else if (st.end) h += '<div class="pstep pend"><h3>Fin de la main</h3><span class="note">pas de flop</span></div>';
+    $("pline").innerHTML = h; $("pline").scrollLeft = 1e6;
     if (st.done) {
       names = st.names.slice();
       $("r0").value = st.r[0]; $("r1").value = st.r[1]; $("pot").value = st.pot; $("stack").value = st.stack;
@@ -556,7 +582,6 @@
       else if (fr) adv = "<small>Ta main " + heroTxt() + (fr.nash ? (st.jamOk ? " (tapis d'après un équilibre tapis ou fold, call d'après les charts) : " : " d'après l'équilibre push/fold : ") : " d'après les charts : ") + st.opts.filter(o => fr[o] > 0.005).sort((x, y) => fr[y] - fr[x]).map(o => actName(o, st.seat, st).toLowerCase() + " " + Math.round(100 * fr[o]) + " %").join(" · ") + (st.tb != null ? " (le 4-bet n'est pas géré)" : "") + (fr.nash && st.shover == null && st.opener == null ? " · à " + PF_MAX + " bb ou moins, le conseil est tapis ou fold" : "") + "</small>";
       else if (me) adv = "<small>Clique d'abord tes deux cartes pour avoir le conseil.</small>";
       $("ptxt").innerHTML = (me ? "À toi de parler en " + SEATS[st.seat] + "." : "Qu'a fait " + SEATS[st.seat] + " ?") + adv;
-      $("pbtns").innerHTML = st.opts.map(o => '<button type="button" class="btn' + (fr && fr[o] >= 0.5 ? ' pri' : '') + '" data-a="' + o + '">' + actName(o, st.seat, st) + '</button>').join("");
     }
     $("st-l0").textContent = "EV " + names[0]; $("st-l1").textContent = "EV " + names[1];
     updateRanges(); drawBilan();
@@ -565,7 +590,7 @@
   }
   // ----- tableau push/fold (tapis courts) -----
   // le spot affiché à droite n'est valable que pour la saisie qui a servi au calcul
-  const spotKey = () => [$("pre").value, $("depth").value, $("ante").checked, $("hpos").value, $("hero").value, $("board").value].join("|");
+  const spotKey = () => [$("pre").value, $("depth").value, $("vdepth").value, $("hpos").value, $("hero").value, $("board").value].join("|");
   let solvedKey = null, staleNow = false;
   function checkStale() {
     const st = !!solver && !running && solvedKey !== spotKey();
@@ -590,10 +615,18 @@
     $("pf-title").textContent = "Push/fold à " + S + " bb" + ($("ante").checked ? ", avec ante" : ", sans ante");
   }
   $("pf-view").addEventListener("change", () => drawPf($("pf-view").value));
-  $("pbtns").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { $("pre").value += b.dataset.a; drawPre(); } });
+  // on réagit dès l'appui : si un champ de tapis vient d'être modifié, sa validation redessine la ligne et le clic serait perdu
+  let plineT = 0;
+  const pickPre = e => {
+    const b = e.target.closest(".popt"); if (!b) return;
+    if (e.type === "click" && performance.now() - plineT < 600) return;
+    if (e.type === "pointerdown") plineT = performance.now();
+    $("pre").value = $("pre").value.slice(0, +b.dataset.n) + b.dataset.a; drawPre();
+  };
+  $("pline").addEventListener("pointerdown", pickPre); $("pline").addEventListener("click", pickPre);
   $("p-undo").addEventListener("click", () => { $("pre").value = $("pre").value.slice(0, -1); drawPre(); });
   $("p-reset").addEventListener("click", () => { $("pre").value = ""; drawPre(); });
-  for (const id of ["hpos", "depth", "ante"]) $(id).addEventListener("change", drawPre);
+  for (const id of ["hpos", "depth", "vdepth"]) $(id).addEventListener("change", drawPre);
   function drawHero() {
     let h = "";
     for (let i = 0; i < 2; i++) h += i < hero.length ? '<span class="slot on s-' + SUITS[hero[i] & 3] + '">' + RANKS[hero[i] >> 2] + SYM[SUITS[hero[i] & 3]] + '</span>' : '<span class="slot"></span>';
@@ -710,7 +743,8 @@
     const inv = [...new Set(h.preflop.filter(a => a.type === "call" || a.type === "raise").map(a => a.name))];
     const two = inv.length === 2 ? inv : inv.length === 1 && inv[0] !== h.hero ? [inv[0], h.hero] : null;
     const eff = two ? Math.min(stackOf(two[0]), stackOf(two[1])) : Math.min(stackOf(h.hero), Math.max(...h.order.filter(n => n !== h.hero).map(stackOf)));
-    hero = h.heroCards.slice(); $("hpos").value = String(seatOf(h.hero)); $("depth").value = r1(eff / h.bb); $("ante").checked = h.antes >= 0.4 * h.bb;
+    hero = h.heroCards.slice(); $("hpos").value = String(seatOf(h.hero)); const vill = two ? two.find(n => n !== h.hero) || two[1] : null;
+    $("depth").value = r1((two && two.includes(h.hero) ? stackOf(h.hero) : eff) / h.bb); $("vdepth").value = r1((two && two.includes(h.hero) ? stackOf(vill) : eff) / h.bb);
     // préflop : rejoué avec les actions que l'outil sait représenter
     const todo = {}; h.preflop.forEach(a => (todo[a.name] = todo[a.name] || []).push(a));
     let pre = "f".repeat(6 - N), bad = "";

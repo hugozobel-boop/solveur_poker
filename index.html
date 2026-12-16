@@ -117,15 +117,14 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
     <label>Ma position
       <select id="hpos"><option value="0">UTG</option><option value="1">HJ</option><option value="2">CO</option><option value="3" selected>BTN</option><option value="4">SB</option><option value="5">BB</option></select>
     </label>
-    <label>Tapis effectif (bb)<input type="number" id="depth" value="40" min="3" max="400" step="1"></label>
+    <label>Mon tapis (bb)<input type="number" id="depth" value="40" min="2" max="500" step="1"></label>
   </div>
-  <label class="chk"><input type="checkbox" id="ante" checked> Ante (1 bb au pot)</label>
-
-  <h2 class="ttl">2 · Préflop</h2>
-  <div class="plog" id="plog"></div>
-  <p class="ptxt" id="ptxt"></p>
-  <div class="chips" id="pbtns"></div>
-  <span class="chips"><button type="button" class="btn" id="p-undo">Annuler la dernière action</button><button type="button" class="btn" id="p-reset">Recommencer</button></span>
+  <div class="row">
+    <label>Tapis adverse (bb)<input type="number" id="vdepth" value="40" min="2" max="500" step="1"></label>
+    <p class="note" id="eff-note" style="align-self:end"></p>
+  </div>
+  <input type="checkbox" id="ante" checked hidden>
+  <p class="note">Étape 2 : choisis les actions du préflop sur la ligne « Préflop ».</p>
 
   <h2 class="ttl">3 · Flop</h2>
   <div class="lab"><span class="labrow"><span>Clique 3 cartes · <span id="bd-what"></span></span><span class="chips"><button type="button" class="btn" data-rand="3">Au hasard</button><button type="button" class="btn" id="bd-clear">Vider</button></span></span>
@@ -187,6 +186,31 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 <style>
 .sol{display:grid;gap:14px;min-width:0}
 .node{display:grid;gap:14px}
+.pline{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;align-items:flex-start}
+.pstep{flex:0 0 auto;min-width:112px;display:grid;gap:4px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px}
+.pstep.cur{border-color:var(--ink)}
+.pstep h3{margin:0 0 2px;font-size:12px;font-weight:600;display:flex;justify-content:space-between;gap:6px}
+.pstep h3 small{color:var(--muted);font-weight:400}
+.popt{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:4px 7px;font-size:12px;cursor:pointer;color:var(--muted);text-align:left}
+.popt:hover{border-color:var(--c)}
+.pstep.cur .popt{color:var(--ink);border-left:3px solid var(--c)}
+.popt.on{background:var(--c);color:#fff;border-color:transparent;font-weight:600}
+.popt small{font:400 11px var(--mono)}
+.pstep.pend{border-style:dashed;min-width:150px}
+.table{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:14px}
+.potc{display:grid;justify-items:center;gap:6px}
+.potl{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+#potv{font:600 32px/1 var(--mono);font-variant-numeric:tabular-nums}
+.potc small{font:400 12px var(--mono);color:var(--muted)}
+.spr{width:150px;height:5px;border-radius:3px;background:var(--cell);overflow:hidden}
+.spr i{display:block;height:100%;background:var(--ink)}
+.seat{display:grid;gap:3px;justify-items:center;text-align:center;padding:10px 8px;border-radius:8px;border:1px solid transparent}
+.seat.turn{border-color:var(--ink);background:var(--panel)}
+.seat .sn{font-weight:600;font-size:13px}
+.seat b{font:500 16px var(--mono);font-variant-numeric:tabular-nums}
+.seat small{color:var(--muted);font-size:11px}
+.seat .bet{font:500 12px var(--mono);background:var(--a-b2);color:#fff;border-radius:999px;padding:1px 9px}
+@media (max-width:560px){.table{grid-template-columns:1fr 1fr}.potc{grid-column:1/-1;grid-row:1}}
 .pfhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:10px}
 .pfhead select{width:auto;max-width:100%}
 .pfgrid{max-width:520px}
@@ -220,6 +244,11 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .arow.top{font-weight:600}
 .act small{font:400 11px var(--mono);color:var(--muted)}
 </style>
+<section class="panel" id="preline">
+  <div class="pfhead"><h2 class="ttl">2 · Préflop : clique l'action de chaque joueur</h2><span class="chips"><button type="button" class="btn" id="p-undo">Annuler la dernière</button><button type="button" class="btn" id="p-reset">Recommencer</button></span></div>
+  <div class="pline" id="pline"></div>
+  <p class="ptxt" id="ptxt" style="margin-top:10px"></p>
+</section>
 <section class="panel" id="pfpanel" hidden>
   <div class="pfhead"><h2 class="ttl" id="pf-title">Push/fold</h2><select id="pf-view" aria-label="Range affichée"></select></div>
   <div class="grid pfgrid" id="pf-grid"></div>
@@ -230,9 +259,15 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 </section>
 <section class="panel node" id="nodepanel">
   <div class="crumbs" id="crumbs"></div>
-  <div class="head">
-    <p id="info"></p>
-    <div class="board" id="cards" aria-label="Board"></div>
+  <p id="info"></p>
+  <div class="table" id="potbox">
+    <div class="seat" id="pb0"></div>
+    <div class="potc">
+      <span class="potl">Pot</span><b id="potv">…</b>
+      <div class="spr" title="Part du pot dans l'ensemble des jetons en jeu"><i id="potbar"></i></div><small id="pots"></small>
+      <div class="board" id="cards" aria-label="Board"></div>
+    </div>
+    <div class="seat" id="pb1"></div>
   </div>
   <div class="mix" id="mix" aria-hidden="true"></div>
   <p class="note" id="replay-note" hidden></p>

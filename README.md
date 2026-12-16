@@ -11,6 +11,9 @@ Outil d'étude pour le **tournoi 6-max, en jetons (sans ICM)**.
 - **Import d'une main Winamax** : tu colles l'historique, l'outil remplit tes cartes, ta position, le préflop et le flop, rejoue les actions et dresse le bilan
 - **Parcours d'une main à la main** : cartes, position, tapis, préflop siège par siège, flop, puis le solveur te dit quoi jouer avec ta main à chaque décision
 - **Bilan de la main** : chaque décision comparée au solveur, avec l'EV perdue
+- **Ligne d'actions préflop** : une colonne par décision, toutes les options visibles, on peut reprendre la main à n'importe quel endroit
+- **Table visuelle** : pot au centre, tapis restants et mises de chaque joueur, cote à payer
+- Tapis différents pour toi et ton adversaire (le calcul utilise le plus petit des deux), ante de 1 bb toujours comptée
 - **Push/fold calculé** (15 bb et moins) et **3-bet à tapis** face à une relance (25 bb et moins) : équilibres tapis ou fold, avec ou sans ante
 - **Ranges préflop par profondeur de tapis** : largeurs calées sur des solutions publiées (voir Sources)
 - Calcul **postflop en heads-up**, une street à la fois, dans le navigateur
