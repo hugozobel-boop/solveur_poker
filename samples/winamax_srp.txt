@@ -1,0 +1,39 @@
+Winamax Poker - Tournament "Hold'em [180 Max]" buyIn: 4.50€ + 0.50€ level: 9 - HandId: #2734567890123456789-45-1765833000 - Holdem no limit (25/100/200) - 2026/12/15 21:30:00 UTC
+Table: 'Hold'em [180 Max](812345678)#014' 6-max (real money) Seat #3 is the button
+Seat 1: Le Requin 59 (8150)
+Seat 2: MonPseudo (7925)
+Seat 3: xX_Fish_Xx (12480)
+Seat 4: Tata Yoyo (4020)
+Seat 5: BigStack (15600)
+Seat 6: nit.du.75 (6340)
+*** ANTE/BLINDS ***
+Le Requin 59 posts ante 25
+MonPseudo posts ante 25
+xX_Fish_Xx posts ante 25
+Tata Yoyo posts ante 25
+BigStack posts ante 25
+nit.du.75 posts ante 25
+Tata Yoyo posts small blind 100
+BigStack posts big blind 200
+Dealt to MonPseudo [Ah Qh]
+*** PRE-FLOP *** 
+nit.du.75 folds
+Le Requin 59 folds
+MonPseudo raises 240 to 440
+xX_Fish_Xx folds
+Tata Yoyo folds
+BigStack calls 240
+*** FLOP *** [Ks 8h 4d]
+BigStack checks
+MonPseudo bets 350
+BigStack calls 350
+*** TURN *** [Ks 8h 4d][7d]
+BigStack checks
+MonPseudo checks
+*** RIVER *** [Ks 8h 4d 7d][2c]
+BigStack bets 1100
+MonPseudo folds
+*** SUMMARY ***
+Total pot 1830 | No rake
+Board: [Ks 8h 4d 7d 2c]
+Seat 5: BigStack (big blind) won 1830

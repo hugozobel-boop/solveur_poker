@@ -45,18 +45,21 @@ struct Node {
   float amt[MAXA];
   Node **kid;            // nA enfants (action) ou 52 (tirage, NULL si carte indisponible)
   float *regret, *ssum;  // nA * n[player]
+  float cw;              // tirage : poids de chaque carte retenue
 };
 typedef struct { int nb; float bet[4]; int nr; float raise[3]; } StreetCfg;
 
 // ---- entrée : tableau de flottants rempli par l'appelant ----
-// [0]=nb cartes board, [1..5]=cartes, [6]=pot, [7]=tapis, [8]=all-in autorisé, [9]=relances max, [10]=limite mémoire (Mo)
+// [0]=nb cartes board, [1..5]=cartes, [6]=pot, [7]=tapis, [8]=seuil de all-in (tapis restant / pot, 0 = jamais), [9]=relances max, [10]=limite mémoire (Mo)
 // [11..] trois blocs de 9 (flop, turn, river) : nb mises, 4 mises (% pot), nb relances, 3 relances (% pot)
-// [38]=n0, [39]=n1, puis n0 puis n1 triplets (carte1, carte2, poids)
-#define IN_MAX (40 + 2 * MAXH * 3)
+// [38]=nombre de turns retenus (0 = tous), [39]=nombre de rivers retenues par turn (0 = toutes)
+// [40]=n0, [41]=n1, puis à partir de [44] n0 puis n1 triplets (carte1, carte2, poids)
+#define IN_MAX (44 + 2 * MAXH * 3)
 static float INBUF[IN_MAX];
 EXPORT float *in_buf(void) { return INBUF; }
 
-static int nb0, board0[5], allin, maxr;
+static int nb0, board0[5], maxr, sub_card[2];
+static float allin;   // 0 : jamais de all-in direct ; sinon proposé quand le tapis restant <= allin x pot
 static float P, S, limit_mb;
 static StreetCfg sc[3];
 static int n[2];
@@ -114,9 +117,19 @@ static Node *next_street(float c0, float c1, int st) {
   Node **kids = DUMK;
   cnt_bytes += 52 * sizeof(Node *);
   if (!dry) { kids = zalloc(52 * sizeof(Node *)); nd->street = (uint8_t)st; nd->c[0] = c0; nd->c[1] = c1; nd->kid = kids; }
-  int ncards = 0; for (int c = 0; c < 52; c++) if (!used[c]) ncards++;
+  // cartes possibles ; si un échantillon est demandé pour cette street, on en retient K, régulièrement espacées
+  int avail[52], ncards = 0; for (int c = 0; c < 52; c++) if (!used[c]) avail[ncards++] = c;
+  int K = sub_card[nb0 - 3 + st], off = 0; uint8_t keep[52] = {0};
+  if (K <= 0 || K >= ncards) { K = ncards; for (int i = 0; i < ncards; i++) keep[avail[i]] = 1; }
+  else {
+    if (st > 0) { int sum = 0; for (int c = 0; c < 52; c++) if (used[c]) sum += c; off = sum % ncards; }   // décale d'un turn à l'autre
+    for (int i = 0; i < K; i++) keep[avail[((int)((i + 0.5f) * ncards / K) + off) % ncards]] = 1;
+    K = 0; for (int c = 0; c < 52; c++) K += keep[c];
+  }
+  if (!dry) nd->cw = ((float)ncards / K) / (float)(52 - nb0 - st - 4);
+  ncards = K;
   for (int c = 0; c < 52; c++) {
-    if (used[c]) continue;
+    if (!keep[c]) continue;
     used[c] = 1;
     double n0 = cnt_nodes, b0 = cnt_bytes;
     Node *k = (c0 >= S - 1e-4f) ? next_street(c0, c1, st + 1) : mk_action(0, c0, c1, 0, st + 1);
@@ -139,8 +152,9 @@ static Node *mk_action(int p, float c0, float c1, int raises, int st) {
     kinds[nA] = K_CHECK; amts[nA] = c[p];
     kids[nA++] = p == 0 ? mk_action(1, c0, c1, raises, st) : next_street(c0, c1, st);
     if (c[p] < S - 1e-4f) {
-      for (int i = 0; i < s->nb; i++) { float a = c[p] + pot * s->bet[i] / 100.f; if (a > S) a = S; cand[nc++] = a; }
-      if (allin) cand[nc++] = S;
+      float rem = S - c[p];
+      for (int i = 0; i < s->nb; i++) { float a = c[p] + pot * s->bet[i] / 100.f; if (a >= c[p] + 0.67f * rem) a = S; cand[nc++] = a; }
+      if (allin > 0 && rem <= allin * pot) cand[nc++] = S;
     }
   } else {
     Node *f = new_node(T_FOLD); if (!dry) { f->winner = (uint8_t)o; f->c[0] = c0; f->c[1] = c1; }
@@ -150,9 +164,9 @@ static Node *mk_action(int p, float c0, float c1, int raises, int st) {
     if (c[o] < S - 1e-4f) {
       float minTo = c[o] + (c[o] - c[p]); if (minTo > S) minTo = S;
       if (raises < maxr) for (int i = 0; i < s->nr; i++) {
-        float a = c[o] + (P + 2 * c[o]) * s->raise[i] / 100.f; if (a < minTo) a = minTo; if (a > S) a = S; cand[nc++] = a;
+        float a = c[o] + (P + 2 * c[o]) * s->raise[i] / 100.f; if (a < minTo) a = minTo; if (a >= c[o] + 0.67f * (S - c[o])) a = S; cand[nc++] = a;
       }
-      if (allin) cand[nc++] = S;
+      if (allin > 0 && S - c[o] <= allin * (P + 2 * c[o])) cand[nc++] = S;
     }
   }
   for (int i = 1; i < nc; i++) { float v = cand[i]; int j = i - 1; while (j >= 0 && cand[j] > v) { cand[j + 1] = cand[j]; j--; } cand[j + 1] = v; }
@@ -265,7 +279,7 @@ static void walk(Node *nd, int p, const float *rp, const float *ro, float *out, 
       for (int i = 0; i < nblk[p][c]; i++) tmp[blk[p][c][i]] = 0;
       for (int h = 0; h < np; h++) out[h] += tmp[h];
     }
-    float inv = 1.0f / (float)(52 - nb0 - st - 4);
+    float inv = nd->cw;
     for (int h = 0; h < np; h++) out[h] *= inv;
     scr_top = mark; return;
   }
@@ -317,9 +331,10 @@ EXPORT int setup(void) {
   const float *in = INBUF;
   arena_reset();
   nb0 = (int)in[0]; for (int i = 0; i < 5; i++) board0[i] = (int)in[1 + i];
-  P = in[6]; S = in[7]; allin = (int)in[8]; maxr = (int)in[9]; limit_mb = in[10];
+  P = in[6]; S = in[7]; allin = in[8]; maxr = (int)in[9]; limit_mb = in[10];
   for (int s = 0; s < 3; s++) { const float *b = in + 11 + s * 9; sc[s].nb = (int)b[0]; for (int i = 0; i < 4; i++) sc[s].bet[i] = b[1 + i]; sc[s].nr = (int)b[5]; for (int i = 0; i < 3; i++) sc[s].raise[i] = b[6 + i]; }
-  int cnt[2] = {(int)in[38], (int)in[39]}; const float *q = in + 40;
+  sub_card[0] = (int)in[38]; sub_card[1] = (int)in[39];
+  int cnt[2] = {(int)in[40], (int)in[41]}; const float *q = in + 44;
   for (int i = 0; i < 52; i++) used[i] = 0;
   for (int i = 0; i < nb0; i++) used[board0[i]] = 1;
   for (int p = 0; p < 2; p++) {

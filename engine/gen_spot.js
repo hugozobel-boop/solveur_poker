@@ -2,9 +2,9 @@
 const { parseRange, parseCard } = require("../src/solver.js");
 function spotArray(s) {
   const board = s.board.trim().split(/\s+/).map(parseCard);
-  const a = new Array(40).fill(0);
+  const a = new Array(44).fill(0);
   a[0] = board.length; board.forEach((c, i) => a[1 + i] = c);
-  a[6] = s.pot; a[7] = s.stack; a[8] = s.allin ? 1 : 0; a[9] = s.maxRaises; a[10] = s.limitMb || 1500;
+  a[6] = s.pot; a[7] = s.stack; a[8] = s.allin === true ? 1000 : (s.allin || 0); a[9] = s.maxRaises; a[10] = s.limitMb || 1500;
   ["flop", "turn", "river"].forEach((st, i) => {
     const c = s[st] || { bet: [], raise: [] }, o = 11 + i * 9;
     a[o] = c.bet.length; c.bet.forEach((v, k) => a[o + 1 + k] = v);
@@ -16,7 +16,8 @@ function spotArray(s) {
     for (const [key, w] of parseRange(s.ranges[p])) { const x = Math.floor(key / 52), y = key % 52; if (w > 0 && !used.has(x) && !used.has(y)) hs.push(x, y, w); }
     hands.push(hs);
   }
-  a[38] = hands[0].length / 3; a[39] = hands[1].length / 3;
+  a[38] = s.subTurn || 0; a[39] = s.subRiver || 0;
+  a[40] = hands[0].length / 3; a[41] = hands[1].length / 3;
   return a.concat(hands[0], hands[1]);
 }
 const OOP = "QQ-22,AJs-A2s,KQs-K5s,QJs-Q8s,JTs-J8s,T9s-T7s,98s-96s,87s-85s,76s-75s,65s-64s,54s,AQo-A8o,KQo-KTo,QJo-QTo,JTo,T9o";
@@ -30,6 +31,9 @@ const SPOTS = {
   // tournoi : BTN ouvre à 30 bb, BB paie, ante BB
   flop30: { board: "Ks 8h 4d", pot: 5.9, stack: 27.8, ranges: [OOP, IP], allin: true, maxRaises: 1, flop: { bet: [33], raise: [50] }, turn: { bet: [66], raise: [50] }, river: { bet: [66], raise: [] } },
   // cash 100 bb, arbre minimal
+  // tournoi 40 bb : CO ouvre 2.2, BB paie, ante ; all-in proposé seulement quand le tapis restant <= 1,5 pot
+  flop40: { board: "Ks 8h 4d", pot: 5.9, stack: 37.8, ranges: [OOP, IP], allin: 1.5, maxRaises: 1, flop: { bet: [33], raise: [50] }, turn: { bet: [66], raise: [50] }, river: { bet: [66], raise: [] } },
+  flop40b: { board: "Ks 8h 4d", pot: 5.9, stack: 37.8, ranges: [OOP, IP], allin: 1.5, maxRaises: 1, flop: { bet: [33], raise: [50] }, turn: { bet: [66], raise: [] }, river: { bet: [66], raise: [] } },
   flop100: { board: "Ks 8h 4d", pot: 5.5, stack: 97.5, ranges: [OOP, IP], allin: true, maxRaises: 1, flop: { bet: [33], raise: [50] }, turn: { bet: [66], raise: [50] }, river: { bet: [66], raise: [] } }
 };
 module.exports = { spotArray, SPOTS };

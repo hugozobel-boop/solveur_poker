@@ -1,0 +1,32 @@
+Winamax Poker - Tournament "MONSTER STACK" buyIn: 9€ + 1€ level: 22 - HandId: #2734567890123456790-12-1765834000 - Holdem no limit (300/1500/3000) - 2026/12/15 22:10:00 UTC
+Table: 'MONSTER STACK(812345999)#003' 6-max (real money) Seat #5 is the button
+Seat 1: MonPseudo (36400, 2.50€ bounty)
+Seat 2: Alpha (120500, 5€ bounty)
+Seat 4: Bravo (64000, 2.50€ bounty)
+Seat 5: Charlie (51000, 2.50€ bounty)
+Seat 6: Delta (88000, 7.50€ bounty)
+*** ANTE/BLINDS ***
+MonPseudo posts ante 300
+Alpha posts ante 300
+Bravo posts ante 300
+Charlie posts ante 300
+Delta posts ante 300
+Delta posts small blind 1500
+MonPseudo posts big blind 3000
+Dealt to MonPseudo [9s 9d]
+*** PRE-FLOP *** 
+Alpha folds
+Bravo folds
+Charlie raises 3000 to 6000
+Delta folds
+MonPseudo raises 30100 to 36100 and is all-in
+Charlie calls 30100
+*** FLOP *** [2c 7h Jd]
+*** TURN *** [2c 7h Jd][Qs]
+*** RIVER *** [2c 7h Jd Qs][3h]
+*** SHOW DOWN ***
+MonPseudo shows [9s 9d] (One pair : 9)
+Charlie shows [Ad Kc] (High card : Ace)
+MonPseudo collected 75200 from pot
+*** SUMMARY ***
+Total pot 75200 | No rake

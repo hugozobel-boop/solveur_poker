@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Solveur postflop heads-up</title>
-<meta name="claude:search" content="Solveur de poker Texas Hold'em pour les spots postflop en heads-up : flop, turn ou river. L'outil calcule la stratégie d'équilibre (GTO) par CFR. Interface sombre : on choisit une situation préflop, on clique les cartes du board et on peint les ranges à la souris ; matrice 13x13 colorée par action (rouge pour miser, vert pour check ou call, bleu pour fold), barre de fréquences, EV de chaque combo, et déroulé de la main street par street en choisissant les actions puis les cartes suivantes. Outil d'étude de type solver GTO.">
+<meta name="claude:search" content="Solveur de poker Texas Hold'em pour les spots postflop en heads-up : flop, turn ou river. L'outil calcule la stratégie d'équilibre (GTO) par CFR. Interface sombre : on clique sa main, on rejoue l'action préflop siège par siège, puis le solveur conseille l'action pour cette main à chaque décision, avec un bilan à la fin ; tableau push/fold de Nash pour les tapis courts en tournoi 6-max ; matrice 13x13 colorée par action (rouge pour miser, vert pour check ou call, bleu pour fold), barre de fréquences, EV de chaque combo, et déroulé de la main street par street en choisissant les actions puis les cartes suivantes. Outil d'étude de type solver GTO.">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 /* Plan : thème sombre unique, neutres ardoise sans accent coloré ; la couleur est réservée aux actions (bleu fold, vert check/call, rouges de plus en plus profonds pour les mises). Barre du haut, réglages à gauche, solution à droite. */
@@ -40,7 +40,7 @@ button,input,textarea{font:inherit;color:inherit}
 @media (max-width:920px){.cols{grid-template-columns:minmax(0,1fr)}}
 </style>
 <header class="top">
-  <h1>Solveur postflop heads-up<small>Texas Hold'em, stratégie d'équilibre à deux joueurs</small></h1>
+  <h1>Solveur postflop heads-up<small>Texas Hold'em : entre ta main, rejoue le préflop, et le solveur te dit quoi jouer à chaque street</small></h1>
   <div class="stats" aria-live="polite">
     <div class="stat"><span>Itérations</span><b id="st-iter">0</b></div>
     <div class="stat"><span>Exploitabilité</span><b id="st-expl">…</b></div>
@@ -86,6 +86,13 @@ form>*,.lab>*{min-width:0}
 .rng small{display:block;font-size:11.5px;color:var(--muted)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 details summary{cursor:pointer;font-size:12px;color:var(--muted)}
+.plog{display:flex;flex-wrap:wrap;gap:4px}
+.pchip{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:1px 8px;color:var(--muted)}
+.pchip.me{color:var(--ink);border-color:var(--muted)}
+.ptxt{margin:0;font-size:13px;color:var(--ink)}
+.ptxt small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.ttl:not(:first-child){margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
+#hh-box summary{color:var(--ink);font-size:13px;font-weight:500}
 .adv{display:grid;gap:10px;margin-top:10px}
 #go{background:var(--ink);color:var(--bg);border:0;border-radius:7px;padding:10px 14px;font-weight:600;cursor:pointer}
 #go:hover{background:#fff}
@@ -93,86 +100,96 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 #err:empty{display:none}
 </style>
 <form class="panel" id="spot" autocomplete="off" novalidate>
-  <h2 class="ttl">Le spot</h2>
-  <label>Situation préflop (6-max)
-    <select id="scen">
-      <option value="btn-bb">BTN ouvre, BB paie</option>
-      <option value="co-bb">CO ouvre, BB paie</option>
-      <option value="utg-bb">UTG ouvre, BB paie</option>
-      <option value="sb-bb">SB ouvre, BB paie</option>
-      <option value="3b-bb-btn">BTN ouvre, BB 3-bet, BTN paie</option>
-      <option value="3b-sb-btn">BTN ouvre, SB 3-bet, BTN paie</option>
-      <option value="3b-btn-co">CO ouvre, BTN 3-bet, CO paie</option>
-      <option value="custom">Personnalisé (rien n'est prérempli)</option>
-    </select>
-  </label>
-  <label>Action avant la street étudiée
-    <select id="line">
-      <option value="xx">Flop et turn checkés</option>
-      <option value="bx">Mise flop 33 % payée, turn checké</option>
-      <option value="xb">Flop checké, mise turn 75 % payée</option>
-      <option value="bb" selected>Mise flop 33 % puis turn 75 %, payées</option>
-      <option value="hh">Mise flop 75 % puis turn 75 %, payées</option>
-    </select>
-  </label>
-  <div class="lab"><span class="labrow"><span>Board : 3, 4 ou 5 cartes · <span id="bd-what"></span></span><span class="chips"><button type="button" class="btn" id="bd-clear">Vider</button></span></span>
+  <details id="hh-box">
+    <summary>Coller une main Winamax pour tout remplir d'un coup</summary>
+    <div class="adv">
+      <textarea id="hh" aria-label="Historique de main Winamax" placeholder="Colle ici le texte de la main, depuis la ligne « Winamax Poker - ... » jusqu'au résumé." spellcheck="false" style="min-height:110px"></textarea>
+      <span class="chips"><button type="button" class="btn pri" id="hh-go">Importer et analyser</button></span>
+      <p class="note" id="hh-msg">L'outil remplit tes cartes, ta position, le préflop et le flop, puis rejoue les actions de la main et dresse le bilan.</p>
+    </div>
+  </details>
+  <h2 class="ttl">1 · Ma main</h2>
+  <div class="lab"><span class="labrow"><span>Clique tes 2 cartes</span><span class="chips"><button type="button" class="btn" id="h-clear">Vider</button></span></span>
+    <div class="slots" id="hslots"></div>
+    <div class="deck" id="hdeck"></div>
+  </div>
+  <div class="row">
+    <label>Ma position
+      <select id="hpos"><option value="0">UTG</option><option value="1">HJ</option><option value="2">CO</option><option value="3" selected>BTN</option><option value="4">SB</option><option value="5">BB</option></select>
+    </label>
+    <label>Tapis effectif (bb)<input type="number" id="depth" value="40" min="3" max="400" step="1"></label>
+  </div>
+  <label class="chk"><input type="checkbox" id="ante" checked> Ante (1 bb au pot)</label>
+
+  <h2 class="ttl">2 · Préflop</h2>
+  <div class="plog" id="plog"></div>
+  <p class="ptxt" id="ptxt"></p>
+  <div class="chips" id="pbtns"></div>
+  <span class="chips"><button type="button" class="btn" id="p-undo">Annuler la dernière action</button><button type="button" class="btn" id="p-reset">Recommencer</button></span>
+
+  <h2 class="ttl">3 · Flop</h2>
+  <div class="lab"><span class="labrow"><span>Clique 3 cartes · <span id="bd-what"></span></span><span class="chips"><button type="button" class="btn" data-rand="3">Au hasard</button><button type="button" class="btn" id="bd-clear">Vider</button></span></span>
     <div class="slots" id="slots"></div>
     <div class="deck" id="deck"></div>
-    <span class="chips"><span style="align-self:center">Au hasard :</span><button type="button" class="btn" data-rand="3">Flop</button><button type="button" class="btn" data-rand="4">Turn</button><button type="button" class="btn" data-rand="5">River</button></span>
   </div>
-  <input type="hidden" id="board" value="Ks 8h 4d 2c Js">
-  <div class="row">
-    <label>Tapis de départ (bb)<input type="number" id="depth" value="100" min="5" max="400" step="1"></label>
-    <label class="chk" style="align-self:end;padding-bottom:6px"><input type="checkbox" id="ante"> Ante (1 bb au pot)</label>
-  </div>
-  <div class="row">
-    <label>Pot (bb)<input type="number" id="pot" value="22.8" min="0.1" step="0.1"></label>
-    <label>Tapis restant (bb)<input type="number" id="stack" value="88.9" min="0" step="0.1"></label>
-  </div>
-  <div class="lab"><span>Ranges : clique pour modifier à la souris</span>
-    <button type="button" class="rng" data-p="0"><span class="mini" id="mini0"></span><span><b id="rn0"></b><small id="rs0"></small></span><span class="btn">Modifier</span></button>
-    <button type="button" class="rng" data-p="1"><span class="mini" id="mini1"></span><span><b id="rn1"></b><small id="rs1"></small></span><span class="btn">Modifier</span></button>
-  </div>
-  <div class="lab"><span>Tailles de mise</span>
-    <div class="chips" id="sizing">
-      <button type="button" class="btn" data-s="simple">Rapide · 1 taille</button>
-      <button type="button" class="btn" data-s="std">Standard · 2 à 3 tailles</button>
-      <button type="button" class="btn" data-s="full">Complet · 3 à 4 tailles</button>
-    </div>
-  </div>
+  <p id="err" role="alert"></p>
+  <button type="submit" id="go">Calculer</button>
+
   <details>
-    <summary>Réglages avancés</summary>
+    <summary>Réglages : ranges, tailles de mise, précision</summary>
     <div class="adv">
+      <div class="lab"><span>Ranges au flop : clique pour modifier à la souris</span>
+        <button type="button" class="rng" data-p="0"><span class="mini" id="mini0"></span><span><b id="rn0"></b><small id="rs0"></small></span><span class="btn">Modifier</span></button>
+        <button type="button" class="rng" data-p="1"><span class="mini" id="mini1"></span><span><b id="rn1"></b><small id="rs1"></small></span><span class="btn">Modifier</span></button>
+      </div>
+      <div class="lab"><span>Tailles de mise</span>
+        <div class="chips" id="sizing">
+          <button type="button" class="btn" data-s="simple">Rapide · 1 taille</button>
+          <button type="button" class="btn" data-s="std">Standard · 2 à 3 tailles</button>
+          <button type="button" class="btn" data-s="full">Complet · 3 à 4 tailles</button>
+        </div>
+      </div>
+      <div class="row">
+        <label>Pot au flop (bb)<input type="number" id="pot" value="19.1" min="0.1" step="0.1"></label>
+        <label>Tapis restant (bb)<input type="number" id="stack" value="31.2" min="0" step="0.1"></label>
+      </div>
       <div class="row">
         <label>Mises au flop (% pot)<input type="text" id="bf" value="33, 75"></label>
         <label>Mises au turn (% pot)<input type="text" id="bt" value="50, 100"></label>
       </div>
       <div class="row">
         <label>Mises à la river (% pot)<input type="text" id="br" value="33, 75, 150"></label>
-        <label>Relances (% pot)<input type="text" id="rx" value="60"></label>
-      </div>
-      <p class="note">Au plus 4 tailles de mise et 3 de relance par street. Plus il y en a, plus le calcul est long.</p>
-      <div class="row">
-        <label>Relances max<input type="number" id="maxr" value="2" min="0" max="5" step="1"></label>
-        <label class="chk" style="align-self:end;padding-bottom:6px"><input type="checkbox" id="allin" checked> All-in autorisé</label>
+        <label>Relances (% pot)<input type="text" id="rx" value="50"></label>
       </div>
       <div class="row">
-        <label>Itérations max<input type="number" id="iters" value="600" min="10" max="20000" step="50"></label>
-        <label>Arrêt sous (% du pot)<input type="number" id="target" value="0.05" min="0" step="0.01"></label>
+        <label>Mises et relances max par street<input type="number" id="maxr" value="2" min="1" max="4" step="1"></label>
+        <label class="chk" style="align-self:end;padding-bottom:6px"><input type="checkbox" id="allin" checked> All-in si tapis ≤ 1,5 pot</label>
       </div>
-      <label>Range OOP en texte<textarea id="r0" spellcheck="false"></textarea></label>
-      <label>Range IP en texte<textarea id="r1" spellcheck="false"></textarea></label>
+      <p class="note">Ces tailles servent pour la street en cours de calcul. Les streets suivantes sont simulées avec une seule taille (66 % du pot), puis recalculées en détail quand tu y arrives. Au plus 4 tailles de mise et 3 de relance.</p>
+      <label>Cartes à venir prises en compte pour le calcul du flop
+        <select id="samp">
+          <option value="16x12" selected>Rapide : 16 turns et 12 rivers</option>
+          <option value="20x14">Équilibré : 20 turns et 14 rivers</option>
+          <option value="0x0">Complet : toutes les cartes (plusieurs minutes, beaucoup de mémoire)</option>
+        </select>
+      </label>
+      <label>Range du premier de parole, en texte<textarea id="r0" spellcheck="false"></textarea></label>
+      <label>Range du dernier de parole, en texte<textarea id="r1" spellcheck="false"></textarea></label>
     </div>
   </details>
-  <p class="note">Les ranges préremplies sont des ranges préflop approximatives pour 100 bb. Si tu pars du turn ou de la river, elles ne sont pas réduites par l'action précédente : pars plutôt du flop, ou retire à la souris les mains qui auraient foldé. Un flop avec des ranges larges demande plusieurs minutes.</p>
-  <p id="err" role="alert"></p>
-  <button type="submit" id="go">Résoudre</button>
+  <p class="note">La largeur des ranges préflop suit la profondeur de tapis : elle est calée sur des solutions 6-max publiées par SolvePoker (CC BY 4.0) et, avec ante, sur des largeurs d'ouverture de tournoi publiées par ThinkGTO. Le choix des mains à l'intérieur de chaque largeur reste une approximation, comme la défense de la BB avec ante. À 15 bb ou moins, le préflop est conseillé en tapis ou fold d'après un équilibre calculé. Jusqu'à 25 bb, le 3-bet à tapis face à une relance est calculé de la même façon. Chaque street est calculée quand tu y arrives : le flop prend de 10 secondes (pot 3-bet) à environ une minute (relance payée par la BB), le turn quelques secondes à 30 secondes, la river est immédiate.</p>
+  <input type="hidden" id="board" value="Ks 8h 4d">
+  <input type="hidden" id="hero" value="Ah Qh">
+  <input type="hidden" id="pre" value="fffrf3c">
 </form>
 
 <div class="sol">
 <style>
 .sol{display:grid;gap:14px;min-width:0}
 .node{display:grid;gap:14px}
+.pfhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:10px}
+.pfhead select{width:auto;max-width:100%}
+.pfgrid{max-width:520px}
 .crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .crumb{background:none;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted);cursor:pointer}
 .crumb:hover{color:var(--ink)}
@@ -194,15 +211,32 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .act span{font-size:12px;color:var(--muted)}
 .act b{font:500 21px var(--mono);font-variant-numeric:tabular-nums}
 .pick{display:grid;gap:8px;max-width:420px}
+.advice{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:6px}
+.advice h3{margin:0;font-size:14px;font-weight:600}
+.advice p{margin:0;font-size:12px;color:var(--muted)}
+.arow{display:grid;grid-template-columns:10px minmax(0,1fr) 64px 92px;gap:10px;align-items:center;font:400 13px var(--mono);font-variant-numeric:tabular-nums}
+.arow i{width:10px;height:10px;border-radius:2px}
+.arow span:nth-child(n+3){text-align:right}
+.arow.top{font-weight:600}
 .act small{font:400 11px var(--mono);color:var(--muted)}
 </style>
-<section class="panel node">
+<section class="panel" id="pfpanel" hidden>
+  <div class="pfhead"><h2 class="ttl" id="pf-title">Push/fold</h2><select id="pf-view" aria-label="Range affichée"></select></div>
+  <div class="grid pfgrid" id="pf-grid"></div>
+  <p class="note" style="margin-top:10px">Équilibre de Nash en jetons, tapis égaux, premier joueur à entrer dans le coup. Rouge : mains poussées. Vert : mains qui paient. Ta main est entourée en pointillés. Un seul payeur est pris en compte.</p>
+</section>
+<section class="panel" id="stale" hidden>
+  <p class="note" style="font-size:13px;color:var(--ink)">La saisie a changé depuis le dernier calcul. Termine les étapes à gauche, puis clique sur <b>Calculer</b> pour voir le nouveau spot.</p>
+</section>
+<section class="panel node" id="nodepanel">
   <div class="crumbs" id="crumbs"></div>
   <div class="head">
     <p id="info"></p>
     <div class="board" id="cards" aria-label="Board"></div>
   </div>
   <div class="mix" id="mix" aria-hidden="true"></div>
+  <p class="note" id="replay-note" hidden></p>
+  <div class="advice" id="advice" hidden></div>
   <div class="acts" id="acts"></div>
   <div class="pick" id="pick" hidden>
     <div class="deck" id="pickdeck"></div>
@@ -217,6 +251,12 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .cell{position:relative;aspect-ratio:1;border:0;border-radius:3px;padding:0;background:var(--cell);overflow:hidden;cursor:pointer;color:#fff;font:600 clamp(8px,1.3vw,12.5px) var(--mono);display:grid;place-items:center}
 .cell.out{cursor:default;color:var(--muted);font-weight:400;opacity:.38}
 .cell.sel{box-shadow:inset 0 0 0 2px #fff}
+.cell.me::after{content:"";position:absolute;inset:0;border:2px dashed #fff;border-radius:3px}
+.crow.me{background:var(--panel2)}
+.brow{display:grid;grid-template-columns:10px 62px minmax(0,1fr) minmax(0,1.3fr) 84px;gap:10px;align-items:center;padding:5px 0;border-top:1px solid var(--line);font-size:13px}
+.brow i{width:10px;height:10px;border-radius:50%}
+.brow span:last-child{text-align:right;font-family:var(--mono)}
+@media (max-width:700px){.brow{grid-template-columns:10px 1fr 84px}.brow span:nth-child(2){display:none}.brow span:nth-child(4){grid-column:2/4;color:var(--muted)}}
 .fill{position:absolute;left:0;right:0;bottom:0}
 .lbl{position:relative;text-shadow:0 1px 2px rgba(0,0,0,.55)}
 .dhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}
@@ -229,16 +269,21 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .chead{display:grid;grid-template-columns:54px minmax(0,1fr) 46px;gap:10px;font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding-bottom:4px}
 .chead span:last-child{text-align:right}
 </style>
+<section class="panel" id="bilan" hidden>
+  <h2 class="ttl" style="margin-bottom:8px">Bilan de la main</h2>
+  <div id="bilan-rows"></div>
+  <p class="note" id="bilan-sum" style="margin-top:8px"></p>
+</section>
 <div class="work" id="work">
   <section class="panel">
     <div class="grid" id="grid"></div>
-    <p class="note" style="margin-top:10px">Survole une case pour voir ses combos, clique pour la garder affichée. La hauteur colorée indique la part de la main encore présente dans la range à ce point de l'arbre.</p>
+    <p class="note" style="margin-top:10px">Survole une case pour voir ses combos, clique pour la garder affichée. La hauteur colorée compare la présence de chaque main à celle de la main la plus présente à ce point de l'arbre.</p>
   </section>
   <section class="panel">
     <div class="dhead"><b id="dt-name"></b><span id="dt-sub"></span></div>
     <div class="chead"><span>Combo</span><span>Stratégie</span><span>EV (bb)</span></div>
     <div id="detail"></div>
-    <p class="note" style="margin-top:10px">Survole un segment pour voir l'EV de cette action. L'EV compte le pot gagné moins les jetons investis depuis la street de départ.</p>
+    <p class="note" style="margin-top:10px">Survole un segment pour voir l'EV de cette action. L'EV compte le pot gagné moins les jetons investis depuis le début de la street affichée.</p>
   </section>
 </div>
 </div>
@@ -271,6 +316,8 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 
 <script src="src/solver.js"></script>
 <script src="src/engine_wasm.js"></script>
+<script src="src/nash.js"></script>
+<script src="src/winamax.js"></script>
 <script src="src/app.js"></script>
 </body>
 </html>
