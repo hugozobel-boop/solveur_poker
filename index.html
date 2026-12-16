@@ -40,7 +40,7 @@ button,input,textarea{font:inherit;color:inherit}
 @media (max-width:920px){.cols{grid-template-columns:minmax(0,1fr)}}
 </style>
 <header class="top">
-  <h1>Solveur postflop heads-up<small>Tournoi 6-max, en jetons · version du 16/12 à 15 h 12</small></h1>
+  <h1>Solveur postflop heads-up<small>Tournoi 6-max, en jetons · version du 16/12 à 15 h 22</small></h1>
   <div class="stats" aria-live="polite">
     <div class="stat"><span>Itérations</span><b id="st-iter">0</b></div>
     <div class="stat"><span>Exploitabilité</span><b id="st-expl">…</b></div>
@@ -287,6 +287,26 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .brow.opp{color:var(--muted)}
 .brow.sep{border-top:1px solid var(--line);color:var(--muted);font:500 12px var(--mono);padding:3px 0;background:var(--panel2)}
 .brow b{font-weight:600}
+.sq-street{display:grid;grid-template-columns:64px auto 1fr;gap:10px;align-items:center;margin-top:12px;padding:6px 8px;background:var(--panel2);border-radius:6px}
+.sq-street b{font-size:13px}
+.sq-street.end{margin-top:8px}
+.sq-cards{display:flex;gap:3px}
+.sq-new .card{box-shadow:0 0 0 2px var(--ink)}
+.sq-pot{font:400 12px var(--mono);color:var(--muted);text-align:right}
+.card.sm{width:26px;height:34px;border-radius:4px;border-bottom-width:2px}
+.card.sm b{font-size:13px}
+.card.sm i{font-size:11px;margin-top:-7px}
+.sq-row{display:grid;grid-template-columns:10px 78px auto minmax(0,1fr) 72px;gap:10px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.sq-row.me{color:var(--ink)}
+.sq-row>i{width:10px;height:10px;border-radius:50%}
+.sq-who{font-weight:600}
+.pill{justify-self:start;border-radius:5px;padding:2px 9px;color:#fff;font-weight:600;font-size:12px;white-space:nowrap}
+.sq-row:not(.me) .pill{opacity:.75}
+.sq-note b{font-weight:600}
+.sq-bar{height:14px!important;margin-top:4px}
+.sq-bar i{font-size:10px!important}
+.sq-ev{text-align:right;font-family:var(--mono)}
+@media (max-width:640px){.sq-row{grid-template-columns:10px 64px auto;}.sq-note{grid-column:2/-1}.sq-ev{grid-column:2/-1;text-align:left}}
 .verdict{display:flex;align-items:center;gap:10px;font-size:20px}
 .verdict i{width:14px;height:14px;border-radius:50%}
 #bilan-sum{margin:6px 0 12px;font-size:13px;color:var(--muted);max-width:75ch}
@@ -316,6 +336,12 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
     <div class="grid" id="grid"></div>
     <p class="note" style="margin-top:10px">Survole une case pour voir ses combos, clique pour la garder affichée. La hauteur colorée compare la présence de chaque main à celle de la main la plus présente à ce point de l'arbre.</p>
   </section>
+<section class="panel" id="bilan" hidden>
+  <h2 class="ttl" style="margin-bottom:8px">Séquence de la main, coup par coup</h2>
+  <div class="verdict" id="bilan-head"></div>
+  <p id="bilan-sum"></p>
+  <div id="bilan-rows"></div>
+</section>
   </div>
   <div class="colR">
 <section class="panel" id="stale" hidden>
@@ -349,12 +375,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
   </section>
   </div>
 </div>
-<section class="panel" id="bilan" hidden>
-  <h2 class="ttl" style="margin-bottom:8px">Déroulé et bilan de la main</h2>
-  <div class="verdict" id="bilan-head"></div>
-  <p id="bilan-sum"></p>
-  <div id="bilan-rows"></div>
-</section>
+
 </div>
 </div>
 
@@ -1113,9 +1134,10 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     if (cur.me) {
       const evs = cur.nd.actions.map((_, i) => cur.v.evAct[i][heroIdx]); let bi = 0;
       evs.forEach((e, i) => { if (e != null && (evs[bi] == null || e > evs[bi])) bi = i; });
-      decisions.push({ stage: stages.length, len: path.length, unsure: path.some(x => x.rare), street: cur.street, played: a.label, f: cur.v.strat[ai * cur.np + heroIdx], evPlayed: evs[ai], evBest: evs[bi], best: cur.nd.actions[bi].label, pot: cur.pot });
+      decisions.push({ stage: stages.length, len: path.length, unsure: path.some(x => x.rare), street: cur.street, played: a.label,
+        mix: cur.nd.actions.map((x, k) => ({ label: x.label, f: cur.v.strat[k * cur.np + heroIdx], col: color(cur.nd, k) })), f: cur.v.strat[ai * cur.np + heroIdx], evPlayed: evs[ai], evBest: evs[bi], best: cur.nd.actions[bi].label, pot: cur.pot });
     }
-    path.push({ v: ai, p: cur.p, rare: cur.pct[ai] < 2, label: who(cur.p) + " " + a.label, who: who(cur.p), me: cur.me, opts: cur.nd.actions.map((x, k) => ({ label: x.label, pct: cur.pct[k], col: color(cur.nd, k) })) });
+    path.push({ v: ai, p: cur.p, pot: cur.pot, rare: cur.pct[ai] < 2, label: who(cur.p) + " " + a.label, who: who(cur.p), me: cur.me, opts: cur.nd.actions.map((x, k) => ({ label: x.label, pct: cur.pct[k], col: color(cur.nd, k) })) });
   }
   // rejoue automatiquement les actions d'une main importée, tant qu'elles existent dans l'arbre
   function replayStep() {
@@ -1225,27 +1247,43 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   const dot = r => r < 0.005 ? "var(--a-pass)" : r < 0.03 ? "var(--a-b1)" : "var(--a-b3)";
   let handOver = false;
   // déroulé complet de la main : chaque action dans l'ordre, avec un avis sur les tiennes
+  const tile = c => '<span class="card sm s-' + SUITS[c & 3] + '"><b>' + RANKS[c >> 2] + '</b><i>' + SYM[SUITS[c & 3]] + '</i></span>';
+  const pill = (txt, col) => '<span class="pill" style="background:' + col + '">' + txt + '</span>';
+  const mixBar = mix => '<span class="sbar sq-bar">' + mix.filter(m => m.f >= 0.005).map(m => '<i style="flex:' + m.f.toFixed(4) + ';background:' + m.col + '" title="' + m.label + ' : ' + (100 * m.f).toFixed(0) + ' %">' + (m.f >= 0.22 ? Math.round(100 * m.f) + "%" : "") + '</i>').join("") + '</span>';
+  // séquence illustrée de la main : street par street, chaque action dans l'ordre, avec un avis sur les tiennes
   function drawBilan() {
-    const pre = preDecisions(), live = !staleNow && solver && solvedKey != null;
-    const steps = [];
-    if (live) stages.map((st, i) => ({ path: st.path, card: st.card, nb: st.rootBoard.length, i })).concat([{ path, card: curCard, nb: rootBoard.length, i: stages.length }])
-      .forEach(st => { if (st.card) steps.push({ card: st.card }); st.path.forEach((x, k) => steps.push({ street: st.nb - 3, label: x.label, d: decisions.find(d => d.stage === st.i && d.len === k) })); });
-    $("bilan").hidden = !pre.length && !steps.length; if ($("bilan").hidden) return;
-    let lost = 0, worst = null, nDec = 0, nUnsure = 0, offChart = false, h = "";
-    for (const d of pre) {
-      const ok = d.f >= 0.5, mid = d.f >= 0.1; if (!mid) offChart = true;
-      h += '<div class="brow"><i style="background:' + dot(ok ? 0 : mid ? 0.01 : 1) + '"></i><span>Préflop</span><span><b>Toi</b> · ' + d.played + '</span><span>' + (ok ? "Conforme" : mid ? "Possible, peu fréquent" : "Hors range") + " : " + (d.nash ? "l'équilibre push/fold" : "les charts") + " le joue" + (d.nash ? " " : "nt ") + (100 * d.f).toFixed(0) + ' % du temps</span><span>–</span></div>';
-    }
-    for (const x of steps) {
-      if (x.card) { h += '<div class="brow sep"><i></i><span></span><span>' + x.card + '</span><span></span><span></span></div>'; continue; }
-      const st = ["Flop", "Turn", "River"][x.street], d = x.d;
-      if (!d) { h += '<div class="brow opp"><i></i><span>' + st + '</span><span>' + x.label + '</span><span></span><span></span></div>'; continue; }
-      if (d.unsure) { nUnsure++; h += '<div class="brow"><i style="background:var(--muted)"></i><span>' + st + '</span><span><b>Toi</b> · ' + d.played + '</span><span>Non évalué : une action très rare pour le solveur a précédé sur cette street, son conseil n\'est plus fiable</span><span>–</span></div>'; continue; }
-      const loss = d.evBest != null && d.evPlayed != null ? Math.max(0, d.evBest - d.evPlayed) : 0, rel = loss / d.pot; lost += loss; nDec++;
-      if (!worst || rel > worst.rel) worst = { rel, st, d, loss };
-      const word = rel < 0.005 ? (d.f >= 0.1 ? "Bien joué" : "Inhabituel, mais sans coût") : rel < 0.03 ? "Imprécis" : "Erreur";
-      h += '<div class="brow"><i style="background:' + dot(rel) + '"></i><span>' + st + '</span><span><b>Toi</b> · ' + d.played + '</span><span>' + word + ' : le solveur le joue ' + (100 * d.f).toFixed(0) + ' % du temps' + (rel >= 0.005 && d.best !== d.played ? ', il préfère ' + d.best : '') + '</span><span>' + (loss < 0.005 ? '0 bb' : '−' + loss.toFixed(2) + ' bb') + '</span></div>';
-    }
+    const pre = preDecisions(), live = !staleNow && solver && solvedKey != null, hp = +$("hpos").value;
+    const log = pres ? pres.log : [];
+    $("bilan").hidden = !log.length; if ($("bilan").hidden) return;
+    let lost = 0, worst = null, nDec = 0, nUnsure = 0, offChart = false, pi = 0;
+    // préflop
+    let h = '<div class="sq-street"><b>Préflop</b><span class="sq-cards">' + hero.map(tile).join("") + '</span><span class="sq-pot">' + (hero.length === 2 ? "ta main, en " + SEATS[hp] : "") + '</span></div>';
+    log.forEach(x => {
+      const me = x.s === hp, word = actName(x.a, x.s, x);
+      let note = "", dotc = "";
+      if (me && hero.length === 2 && pre[pi]) {
+        const d = pre[pi++], ok = d.f >= 0.5, mid = d.f >= 0.1; if (!mid) offChart = true;
+        dotc = dot(ok ? 0 : mid ? 0.01 : 1);
+        note = (ok ? "Conforme" : mid ? "Possible, peu fréquent" : "Hors range") + " : " + (d.nash ? "l'équilibre push/fold le joue " : "les charts le jouent ") + (100 * d.f).toFixed(0) + " % du temps";
+      }
+      h += '<div class="sq-row' + (me ? ' me' : '') + '"><i' + (dotc ? ' style="background:' + dotc + '"' : '') + '></i><span class="sq-who">' + SEATS[x.s] + (me ? " · toi" : "") + '</span>' + pill(word, optColor(x.a)) + '<span class="sq-note">' + note + '</span><span class="sq-ev"></span></div>';
+    });
+    if (pres && pres.done) h += '<div class="sq-row"><i></i><span class="sq-who"></span><span class="sq-note" style="grid-column:3/-1">Les autres joueurs foldent. ' + pres.names.join(" contre ") + ', ' + depthNow() + ' bb effectifs.</span></div>';
+    // après le flop
+    if (live) stages.map((st, i) => ({ path: st.path, board: st.rootBoard, pot: st.cfg.pot, i })).concat([{ path, board: rootBoard, pot: curCfg ? curCfg.pot : 0, i: stages.length }]).forEach(sg => {
+      const nb = sg.board.length;
+      h += '<div class="sq-street"><b>' + ["Flop", "Turn", "River"][nb - 3] + '</b><span class="sq-cards">' + sg.board.map((c, k) => (k === nb - 1 && nb > 3 ? '<span class="sq-new">' + tile(c) + '</span>' : tile(c))).join("") + '</span><span class="sq-pot">pot ' + fmt(sg.pot) + ' bb</span></div>';
+      sg.path.forEach((x, k) => {
+        const d = decisions.find(q => q.stage === sg.i && q.len === k), col = x.opts[x.v].col, act = x.opts[x.v].label;
+        if (!d) { h += '<div class="sq-row"><i></i><span class="sq-who">' + x.who + '</span>' + pill(act, col) + '<span class="sq-note">' + (x.rare ? "action que le solveur ne joue presque jamais" : "sa range le joue " + x.opts[x.v].pct.toFixed(0) + " % du temps") + '</span><span class="sq-ev"></span></div>'; return; }
+        if (d.unsure) { nUnsure++; h += '<div class="sq-row me"><i style="background:var(--muted)"></i><span class="sq-who">' + x.who + ' · toi</span>' + pill(act, col) + '<span class="sq-note">Non évalué : une action très rare pour le solveur a précédé sur cette street</span><span class="sq-ev">–</span></div>'; return; }
+        const loss = d.evBest != null && d.evPlayed != null ? Math.max(0, d.evBest - d.evPlayed) : 0, rel = loss / d.pot; lost += loss; nDec++;
+        if (!worst || rel > worst.rel) worst = { rel, st: ["Flop", "Turn", "River"][nb - 3], d, loss };
+        const word = rel < 0.005 ? (d.f >= 0.1 ? "Bien joué" : "Inhabituel, mais sans coût") : rel < 0.03 ? "Imprécis" : "Erreur";
+        h += '<div class="sq-row me"><i style="background:' + dot(rel) + '"></i><span class="sq-who">' + x.who + ' · toi</span>' + pill(act, col) + '<span class="sq-note"><b>' + word + '</b> · le solveur le joue ' + (100 * d.f).toFixed(0) + ' %' + (rel >= 0.005 && d.best !== d.played ? ', il préfère ' + d.best : '') + mixBar(d.mix) + '</span><span class="sq-ev">' + (loss < 0.005 ? '0 bb' : '−' + loss.toFixed(2) + ' bb') + '</span></div>';
+      });
+    });
+    if (live && handOver && lineTail && lineTail.end) h += '<div class="sq-street end"><b>Fin</b><span class="sq-pot" style="grid-column:2/-1;text-align:left">' + lineTail.end + '</span></div>';
     $("bilan-rows").innerHTML = h;
     // avis d'ensemble, une fois la main terminée
     const over = (pres && pres.end) || (live && handOver);
