@@ -349,10 +349,1302 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
   </div>
 </div>
 
-<script src="src/solver.js"></script>
-<script src="src/engine_wasm.js"></script>
-<script src="src/nash.js"></script>
-<script src="src/winamax.js"></script>
-<script src="src/app.js"></script>
+<script>
+// ===== Moteur : solveur river heads-up (DCFR vectoriel) =====
+const RANKS = "23456789TJQKA", SUITS = "cdhs";
+const cardStr = c => RANKS[c >> 2] + SUITS[c & 3];
+function parseCard(s) {
+  const r = RANKS.indexOf(s[0].toUpperCase()), u = SUITS.indexOf(s[1].toLowerCase());
+  if (r < 0 || u < 0) throw new Error("Carte inconnue : " + s);
+  return r * 4 + u;
+}
+function parseBoard(txt) {
+  const m = txt.replace(/[\s,]/g, "");
+  if (m.length !== 10) throw new Error("Le board doit contenir 5 cartes, par exemple Ks 8h 4d 2c Js.");
+  const cs = [];
+  for (let i = 0; i < 10; i += 2) cs.push(parseCard(m.substr(i, 2)));
+  if (new Set(cs).size !== 5) throw new Error("Le board contient deux fois la même carte.");
+  return cs;
+}
+
+// --- Evaluateur 7 cartes : plus grand = meilleur ---
+const B5 = 371293;
+function straightHigh(mask) {
+  for (let h = 12; h >= 4; h--) if (((mask >> (h - 4)) & 31) === 31) return h;
+  return (mask & 0x100F) === 0x100F ? 3 : -1;
+}
+function topR(mask, n, skipA = -1, skipB = -1) {
+  let v = 0, k = 0;
+  for (let r = 12; r >= 0 && k < n; r--) if ((mask >> r) & 1 && r !== skipA && r !== skipB) { v = v * 13 + r; k++; }
+  return v;
+}
+function eval7(cs) {
+  const rc = new Array(13).fill(0), sc = [0, 0, 0, 0], sm = [0, 0, 0, 0];
+  let mask = 0;
+  for (const c of cs) { const r = c >> 2, s = c & 3; rc[r]++; sc[s]++; sm[s] |= 1 << r; mask |= 1 << r; }
+  let fs = -1;
+  for (let s = 0; s < 4; s++) if (sc[s] >= 5) fs = s;
+  if (fs >= 0) { const sh = straightHigh(sm[fs]); if (sh >= 0) return 8 * B5 + sh; }
+  let quad = -1; const trips = [], pairs = [];
+  for (let r = 12; r >= 0; r--) { if (rc[r] === 4) quad = r; else if (rc[r] === 3) trips.push(r); else if (rc[r] === 2) pairs.push(r); }
+  if (quad >= 0) return 7 * B5 + quad * 13 + topR(mask, 1, quad);
+  if (trips.length && (trips.length > 1 || pairs.length)) {
+    const p = Math.max(trips.length > 1 ? trips[1] : -1, pairs.length ? pairs[0] : -1);
+    return 6 * B5 + trips[0] * 13 + p;
+  }
+  if (fs >= 0) return 5 * B5 + topR(sm[fs], 5);
+  const sh = straightHigh(mask);
+  if (sh >= 0) return 4 * B5 + sh;
+  if (trips.length) return 3 * B5 + trips[0] * 169 + topR(mask, 2, trips[0]);
+  if (pairs.length >= 2) return 2 * B5 + pairs[0] * 169 + pairs[1] * 13 + topR(mask, 1, pairs[0], pairs[1]);
+  if (pairs.length) return B5 + pairs[0] * 2197 + topR(mask, 3, pairs[0]);
+  return topR(mask, 5);
+}
+
+// --- Parseur de ranges : "QQ+,AKs,A5s-A2s,KQo:0.5,AhKh" ---
+function classCombos(hi, lo, kind) { // kind: 'p','s','o'
+  const out = [];
+  for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) {
+    if (kind === 'p') { if (a < b) out.push([hi * 4 + b, hi * 4 + a]); }
+    else if (kind === 's') { if (a === b) out.push([hi * 4 + a, lo * 4 + b]); }
+    else if (a !== b) out.push([hi * 4 + a, lo * 4 + b]);
+  }
+  return out;
+}
+function parseRange(txt) {
+  const map = new Map();
+  const add = (cmb, w) => { for (const [a, b] of cmb) { const x = Math.max(a, b), y = Math.min(a, b); map.set(x * 52 + y, w); } };
+  const one = (t) => { // -> {hi, lo, kinds}
+    const m = /^([2-9TJQKA])([2-9TJQKA])([so]?)$/i.exec(t);
+    if (!m) throw new Error("Élément de range illisible : « " + t + " »");
+    let a = RANKS.indexOf(m[1].toUpperCase()), b = RANKS.indexOf(m[2].toUpperCase());
+    if (a < b) [a, b] = [b, a];
+    const k = m[3].toLowerCase();
+    return { hi: a, lo: b, kinds: a === b ? ['p'] : k ? [k] : ['s', 'o'] };
+  };
+  for (let tok of txt.split(/[,;\n]+/)) {
+    tok = tok.trim(); if (!tok) continue;
+    let w = 1; const ci = tok.indexOf(":");
+    if (ci >= 0) { w = parseFloat(tok.slice(ci + 1)); tok = tok.slice(0, ci).trim(); if (!(w >= 0 && w <= 1)) throw new Error("Poids invalide dans « " + tok + " » (attendu entre 0 et 1)."); }
+    if (/^[2-9TJQKA][cdhs][2-9TJQKA][cdhs]$/i.test(tok)) {
+      const a = parseCard(tok.slice(0, 2)), b = parseCard(tok.slice(2));
+      if (a === b) throw new Error("Combo invalide : " + tok);
+      add([[a, b]], w); continue;
+    }
+    const emit = (hi, lo, kinds) => { for (const k of kinds) add(classCombos(hi, lo, k), w); };
+    if (tok.endsWith("+")) {
+      const h = one(tok.slice(0, -1));
+      if (h.kinds[0] === 'p') for (let r = h.hi; r <= 12; r++) emit(r, r, ['p']);
+      else for (let l = h.lo; l < h.hi; l++) emit(h.hi, l, h.kinds);
+    } else if (tok.includes("-")) {
+      const [x, y] = tok.split("-").map(s => one(s.trim()));
+      if (x.kinds[0] === 'p' && y.kinds[0] === 'p') {
+        for (let r = Math.min(x.hi, y.hi); r <= Math.max(x.hi, y.hi); r++) emit(r, r, ['p']);
+      } else if (x.hi === y.hi) {
+        for (let l = Math.min(x.lo, y.lo); l <= Math.max(x.lo, y.lo); l++) emit(x.hi, l, x.kinds);
+      } else if (x.hi - x.lo === y.hi - y.lo) {
+        const g = x.hi - x.lo;
+        for (let h = Math.min(x.hi, y.hi); h <= Math.max(x.hi, y.hi); h++) emit(h, h - g, x.kinds);
+      } else throw new Error("Intervalle illisible : « " + tok + " »");
+    } else { const h = one(tok); emit(h.hi, h.lo, h.kinds); }
+  }
+  return map; // clé = hi*52+lo, valeur = poids
+}
+
+// --- Arbre de mises river ---
+// cfg: {pot, stack, bet:[[%...],[%...]], raise:[[%...],[%...]], allin:bool, maxRaises}
+function buildTree(cfg) {
+  let count = 0;
+  const P = cfg.pot, S = cfg.stack;
+  const fmt = x => (Math.round(x * 10) / 10).toString();
+  function mk(player, c, raises, checked) {
+    const p = player, o = 1 - p, node = { id: count++, player: p, actions: [], c: c.slice() };
+    const facing = c[o] > c[p];
+    const sizes = new Map();
+    if (!facing) {
+      const next = (p === 0)
+        ? () => mk(1, c, raises, true)
+        : () => ({ id: count++, terminal: 'showdown', c: c.slice() });
+      node.actions.push({ label: "Check", kind: 'check', child: next() });
+      if (S > 0) {
+        for (const pct of cfg.bet[p]) { const a = Math.min(S, P * pct / 100); if (a > 0) sizes.set(Math.round(a * 100), [a, pct]); }
+        if (cfg.allin) sizes.set(Math.round(S * 100), [S, null]);
+      }
+      for (const [a, pct] of [...sizes.values()].sort((x, y) => x[0] - y[0])) {
+        const nc = c.slice(); nc[p] = a;
+        const allin = a >= S - 1e-9;
+        node.actions.push({ label: allin ? "All-in " + fmt(a) : "Mise " + fmt(a), kind: 'bet', amount: a, pctPot: a / P, allin, child: mk(o, nc, raises + 1, false) });
+      }
+    } else {
+      node.actions.push({ label: "Fold", kind: 'fold', child: { id: count++, terminal: 'fold', winner: o, c: c.slice() } });
+      const cc = c.slice(); cc[p] = c[o];
+      node.actions.push({ label: "Call", kind: 'call', child: { id: count++, terminal: 'showdown', c: cc } });
+      if (c[o] < S - 1e-9) {
+        const minTo = Math.min(S, c[o] + (c[o] - c[p]));
+        if (raises < cfg.maxRaises) for (const pct of cfg.raise[p]) {
+          const a = Math.min(S, Math.max(minTo, c[o] + (P + 2 * c[o]) * pct / 100));
+          sizes.set(Math.round(a * 100), [a, pct]);
+        }
+        if (cfg.allin) sizes.set(Math.round(S * 100), [S, null]);
+        for (const [a] of [...sizes.values()].sort((x, y) => x[0] - y[0])) {
+          const nc = c.slice(); nc[p] = a;
+          const allin = a >= S - 1e-9;
+          node.actions.push({ label: allin ? "All-in " + fmt(a) : "Relance à " + fmt(a), kind: 'raise', amount: a, allin, child: mk(o, nc, raises + 1, false) });
+        }
+      }
+    }
+    return node;
+  }
+  const root = mk(0, [0, 0], 0, false);
+  return { root, count };
+}
+
+// --- Solveur ---
+class Solver {
+  constructor(cfg) {
+    this.cfg = cfg; this.P = cfg.pot;
+    const board = cfg.board, used = new Set(board);
+    this.hands = [0, 1].map(p => {
+      const hs = [];
+      for (const [key, w] of cfg.ranges[p]) {
+        const a = Math.floor(key / 52), b = key % 52;
+        if (w <= 0 || used.has(a) || used.has(b)) continue;
+        hs.push({ a, b, key, w, str: eval7([a, b, ...board]) });
+      }
+      return hs;
+    });
+    if (!this.hands[0].length || !this.hands[1].length) throw new Error("Une des ranges est vide une fois les cartes du board retirées.");
+    this.n = this.hands.map(h => h.length);
+    this.sorted = this.hands.map(hs => hs.map((_, i) => i).sort((x, y) => hs[x].str - hs[y].str));
+    this.same = [0, 1].map(p => { // index du même combo chez l'adversaire
+      const idx = new Map(this.hands[1 - p].map((h, i) => [h.key, i]));
+      return this.hands[p].map(h => idx.has(h.key) ? idx.get(h.key) : -1);
+    });
+    this.init = this.hands.map(hs => Float64Array.from(hs, h => h.w));
+    const t = buildTree(cfg); this.root = t.root; this.nodeCount = t.count;
+    const alloc = (nd) => {
+      if (nd.terminal) return;
+      const sz = nd.actions.length * this.n[nd.player];
+      nd.regret = new Float64Array(sz); nd.ssum = new Float64Array(sz);
+      nd.actions.forEach(a => alloc(a.child));
+    };
+    alloc(this.root);
+    this.iter = 0;
+    this.Z = 0;
+    const v = this.validOpp(0, this.init[1]);
+    for (let h = 0; h < this.n[0]; h++) this.Z += this.init[0][h] * v[h];
+    if (this.Z <= 0) throw new Error("Les deux ranges se bloquent entièrement : aucun affrontement possible.");
+  }
+  // somme de la portée adverse compatible avec chaque main de p
+  validOpp(p, reachO) {
+    const hp = this.hands[p], ho = this.hands[1 - p], card = new Float64Array(52);
+    let tot = 0;
+    for (let j = 0; j < ho.length; j++) { const r = reachO[j]; tot += r; card[ho[j].a] += r; card[ho[j].b] += r; }
+    const out = new Float64Array(hp.length);
+    for (let h = 0; h < hp.length; h++) { const s = this.same[p][h]; out[h] = tot - card[hp[h].a] - card[hp[h].b] + (s >= 0 ? reachO[s] : 0); }
+    return out;
+  }
+  terminalValue(nd, p, reachO) {
+    const o = 1 - p, c = nd.c, hp = this.hands[p], ho = this.hands[o], n = hp.length;
+    const valid = this.validOpp(p, reachO), out = new Float64Array(n);
+    if (nd.terminal === 'fold') {
+      const pay = nd.winner === p ? this.P + c[o] : -c[p];
+      for (let h = 0; h < n; h++) out[h] = pay * valid[h];
+      return out;
+    }
+    const win = this.P + c[o], lose = -c[p], tie = this.P / 2;
+    const sp = this.sorted[p], so = this.sorted[o], W = new Float64Array(n), L = new Float64Array(n);
+    let card = new Float64Array(52), cum = 0, j = 0;
+    for (let i = 0; i < n; i++) {
+      const h = sp[i], s = hp[h].str;
+      while (j < so.length && ho[so[j]].str < s) { const k = so[j], r = reachO[k]; cum += r; card[ho[k].a] += r; card[ho[k].b] += r; j++; }
+      W[h] = cum - card[hp[h].a] - card[hp[h].b];
+    }
+    card = new Float64Array(52); cum = 0; j = so.length - 1;
+    for (let i = n - 1; i >= 0; i--) {
+      const h = sp[i], s = hp[h].str;
+      while (j >= 0 && ho[so[j]].str > s) { const k = so[j], r = reachO[k]; cum += r; card[ho[k].a] += r; card[ho[k].b] += r; j--; }
+      L[h] = cum - card[hp[h].a] - card[hp[h].b];
+    }
+    for (let h = 0; h < n; h++) out[h] = win * W[h] + lose * L[h] + tie * (valid[h] - W[h] - L[h]);
+    return out;
+  }
+  // stratégie courante (regret matching) ou moyenne
+  strategy(nd, avg) {
+    const nA = nd.actions.length, n = this.n[nd.player], src = avg ? nd.ssum : nd.regret, out = new Float64Array(nA * n);
+    for (let h = 0; h < n; h++) {
+      let s = 0;
+      for (let a = 0; a < nA; a++) { const v = src[a * n + h]; if (v > 0) s += v; }
+      for (let a = 0; a < nA; a++) { const v = src[a * n + h]; out[a * n + h] = s > 0 ? (v > 0 ? v / s : 0) : 1 / nA; }
+    }
+    return out;
+  }
+  cfr(nd, p, reachP, reachO) {
+    if (nd.terminal) return this.terminalValue(nd, p, reachO);
+    const nA = nd.actions.length, sig = this.strategy(nd, false);
+    if (nd.player === p) {
+      const n = this.n[p], val = new Float64Array(n), av = [];
+      for (let a = 0; a < nA; a++) {
+        const rp = new Float64Array(n);
+        for (let h = 0; h < n; h++) rp[h] = reachP[h] * sig[a * n + h];
+        const v = this.cfr(nd.actions[a].child, p, rp, reachO); av.push(v);
+        for (let h = 0; h < n; h++) val[h] += sig[a * n + h] * v[h];
+      }
+      const t = this.iter, ta = Math.pow(t, 1.5), dp = ta / (ta + 1), ds = Math.pow(t / (t + 1), 2);
+      for (let a = 0; a < nA; a++) for (let h = 0; h < n; h++) {
+        const i = a * n + h; let r = nd.regret[i];
+        r = r > 0 ? r * dp : r * 0.5;
+        nd.regret[i] = r + av[a][h] - val[h];
+        nd.ssum[i] = nd.ssum[i] * ds + reachP[h] * sig[i];
+      }
+      return val;
+    }
+    const no = this.n[1 - p], val = new Float64Array(this.n[p]);
+    for (let a = 0; a < nA; a++) {
+      const ro = new Float64Array(no);
+      for (let h = 0; h < no; h++) ro[h] = reachO[h] * sig[a * no + h];
+      const v = this.cfr(nd.actions[a].child, p, reachP, ro);
+      for (let h = 0; h < val.length; h++) val[h] += v[h];
+    }
+    return val;
+  }
+  iterate(k = 1) {
+    for (let i = 0; i < k; i++) { this.iter++; this.cfr(this.root, 0, this.init[0], this.init[1]); this.cfr(this.root, 1, this.init[1], this.init[0]); }
+  }
+  // valeur de p contre la stratégie moyenne adverse ; best=true : meilleure réponse, sinon stratégie moyenne
+  value(nd, p, reachO, best) {
+    if (nd.terminal) return this.terminalValue(nd, p, reachO);
+    const nA = nd.actions.length, sig = this.strategy(nd, true);
+    if (nd.player === p) {
+      const n = this.n[p], val = new Float64Array(n);
+      if (best) val.fill(-Infinity);
+      for (let a = 0; a < nA; a++) {
+        const v = this.value(nd.actions[a].child, p, reachO, best);
+        for (let h = 0; h < n; h++) { if (best) { if (v[h] > val[h]) val[h] = v[h]; } else val[h] += sig[a * n + h] * v[h]; }
+      }
+      return val;
+    }
+    const no = this.n[1 - p], val = new Float64Array(this.n[p]);
+    for (let a = 0; a < nA; a++) {
+      const ro = new Float64Array(no);
+      for (let h = 0; h < no; h++) ro[h] = reachO[h] * sig[a * no + h];
+      const v = this.value(nd.actions[a].child, p, ro, best);
+      for (let h = 0; h < val.length; h++) val[h] += v[h];
+    }
+    return val;
+  }
+  totalValue(p, best) {
+    const v = this.value(this.root, p, this.init[1 - p], best); let s = 0;
+    for (let h = 0; h < this.n[p]; h++) s += this.init[p][h] * v[h];
+    return s / this.Z;
+  }
+  // exploitabilité en % du pot (moyenne des deux joueurs)
+  exploitability() { return (this.totalValue(0, true) + this.totalValue(1, true) - this.P) / 2 / this.P * 100; }
+  // état en un noeud atteint par une suite d'indices d'actions
+  view(path) {
+    let nd = this.root; const reach = [Float64Array.from(this.init[0]), Float64Array.from(this.init[1])];
+    for (const ai of path) {
+      const p = nd.player, n = this.n[p], sig = this.strategy(nd, true);
+      for (let h = 0; h < n; h++) reach[p][h] *= sig[ai * n + h];
+      nd = nd.actions[ai].child;
+    }
+    const res = { node: nd, reach, pot: this.P + nd.c[0] + nd.c[1] };
+    if (!nd.terminal) {
+      const p = nd.player, n = this.n[p];
+      res.strat = this.strategy(nd, true);
+      const cfv = this.value(nd, p, reach[1 - p], false), valid = this.validOpp(p, reach[1 - p]);
+      res.ev = Array.from(cfv, (v, h) => valid[h] > 1e-12 ? v / valid[h] : null);
+      res.evAct = nd.actions.map((a, ai) => {
+        const v = this.value(a.child, p, reach[1 - p], false);
+        return Array.from(v, (x, h) => valid[h] > 1e-12 ? x / valid[h] : null);
+      });
+      res.weight = Array.from(valid, (v, h) => v * reach[p][h]);
+    }
+    return res;
+  }
+}
+if (typeof module !== "undefined") module.exports = { Solver, parseRange, parseBoard, eval7, parseCard, cardStr, buildTree, RANKS, SUITS };
+
+</script>
+<script>
+const ENGINE_B64 = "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QAJAAkAgCLJDAAAAP5IgD5QgDpUiFItDAAAAT11FDQAgFKghBQwBC0GAgICAeCEFCyADIANBwABqIAwgBWogBm9BAnRqKAIAakEBOgAAIAkgCEEBaiIIRw0ACwsgAy0AACADLQABaiADLQACaiADLQADaiADLQAEaiADLQAFaiADLQAGaiADLQAHaiADLQAIaiADLQAJaiADLQAKaiADLQALaiADLQAMaiADLQANaiADLQAOaiADLQAPaiADLQAQaiADLQARaiADLQASaiADLQATaiADLQAUaiADLQAVaiADLQAWaiADLQAXaiADLQAYaiADLQAZaiADLQAaaiADLQAbaiADLQAcaiADLQAdaiADLQAeaiADLQAfaiADLQAgaiADLQAhaiADLQAiaiADLQAjaiADLQAkaiADLQAlaiADLQAmaiADLQAnaiADLQAoaiADLQApaiADLQAqaiADLQAraiADLQAsaiADLQAtaiADLQAuaiADLQAvaiADLQAwaiADLQAxaiADLQAyaiADLQAzaiEMCwJAQQAtAOiShIAADQAgBCAGsiAMspVBMCALIAJqa7KVOAI4CyACQQFqIQlBACEIA0ACQCADIAhqLQAARQ0AIAhB0IOCgABqIgZBAToAAEEAKwOAgoKAACEVQQArA4iCgoAAIRYCQAJAQQAqAriCgoAAQxe30biSIABfRQ0AIAAgASAJEIiAgIAAIQUMAQtBACAAIAFBACAJEIWAgIAAIQULIAZBADoAAAJAQQAtAOiShIAARQ0AQQBBACsDiIKCgAAiFyAWoSAMQX9qtyIWoiAXoDkDiIKCgABBAEEAKwOAgoKAACIXIBWhIBaiIBegIhU5A4CCgoAAIBVBACoCxIKCgAC7RAAAAAAAADBBomRFDQNBAEEBOgDskoSAAAwDCyAHIAU2AgALIAdBBGohByAIQQFqIghBNEcNAAsLIANBkAJqJICAgIAAIAQLswECAX8CfQJAIABBAUgNAANAQQBBACgCgJOEgABBAWoiATYCgJOEgABBACABsiICIAJDAACAP5KVIgMgA5Q4AtS8hIAAQQAgApEgApQiAiACQwAAgD+SlTgC0LyEgABBACgC8JKEgABBAEHAroKAAEH414KAAEGQk4SAAEEAEIqAgIAAQQAoAvCShIAAQQFB+NeCgABBwK6CgABBkJOEgABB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ACANIANrIQUgAiASIANsaiEDIAIgEiAfIBNqbGohESACIBIgICATamxqIQkgAiASICEgE2psaiETQQAhBANAIAMgBGpBgICA/gc2AgAgESAEakGAgID+BzYCACAJIARqQYCAgP4HNgIAIBMgBGpBgICA/gc2AgAgBCAGaiEEIAVBfGoiBQ0ACwsgAkEEaiECIBZBAWoiFiAPRw0ACwsgCC0AACEKCyABQdABaiSAgICAACAKCwCZAgRuYW1lAAwLZW5naW5lLndhc20B7wEXAAZtZW1zZXQBBmluX2J1ZgIHbmVlZF9tYgMKbm9kZV9jb3VudAQFc2V0dXAFCW1rX2FjdGlvbgYLZmlsbF9ydW5vdXQHCG5ld19ub2RlCAtuZXh0X3N0cmVldAkHaXRlcmF0ZQoEd2FsawsKaXRlcmF0aW9ucwwLdG90YWxfdmFsdWUNDmV4cGxvaXRhYmlsaXR5DgpoYW5kX2NvdW50DwhwYXRoX2J1ZhAIdmlld19idWYRCXJlYWNoX3B0chIJc3RyYXRfcHRyEwZldl9wdHIUCWV2YWN0X3B0chUKd2VpZ2h0X3B0chYEdmlldwcSAQAPX19zdGFja19wb2ludGVyADgJcHJvZHVjZXJzAQxwcm9jZXNzZWQtYnkBDFVidW50dSBjbGFuZxExOC4xLjMgKDF1YnVudHUxKQA1D3RhcmdldF9mZWF0dXJlcwMrD211dGFibGUtZ2xvYmFscysIc2lnbi1leHQrB3NpbWQxMjg=";
+</script>
+<script>
+const EQUITY_B64 = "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KKWAohd7AplhnJifiG2WuPmovairwLeu4quNp8qkBqOUewWcrZ8Mbm242amYqXLDM7DQrU2rR6iIpROmQ311oBBuNLpXqj6pW8Tqr/au4q65qpyorqg7qrp+AIBaujdWFa5mruWyHLKrtLe1c7YMuOpt4Gyit2ykn7hRcyycWp8DoXujc6dZp+Gn+24lcAG546fYuuymKnZCm1ud1KD5opel5aZacLlxj7kjqWm9iKg/paN5WprfnHufBaNTpv1wTHAUuJys4LyPqkSmyKIDekCaeZx0n5yjMHEcck+4kar3wL2tvqmip9Kjan1tmFacXaAPcYxynriDqp/A97BWrUCpi6Usoyt/iJ3ennZwSnIXuRCtmMKrsTywOK2SqXumpaeIgPSgwHD3cp66e60nxAOy67AhsFut36khqmqrhIEAgK5ZE7BMsRWyG7actW+1x7Zqt55wi2/NbNO3e7t/djOgS6GHoxamLKkEqUKrj3FdcSRwN7epvGKpcnhnnPKf4qGRpaGoNalNc61z6HSduIS8a6raplx75JyXn3Sgu6Tup6N0EXVNddq59cFprbCpU6ecfvme7Z4yocCkCnWddU90cLjjv/uvuqtLqNunVIDlmmee+KB1c651H3WnuQ3Ap7OHrgCre6dXowyBMJ7zoMx09nQldcG6csJfs16y/a4hqySncqYKgl6iWXNedZ11NrvdwsazNrOFsQivrao3qjirXIMAgH/SBdaf2TPdHuDv4AHhouFtuPm497aBthjg3NEE0RzRatKX0mrXadbx2KO3W7kVuD23ReIl3ELRMM3xzfPObtJD17bWMrfguGu4kbht5g/cTNcy0GDKScvkzlTTK9c2uE24QLlWuDvqAN142LTUg84QyPjLHs+003K0NblluLK4xu2m3NXYu9Vp0mvOPMfky9zP97TluHq4Trln7enhD9272GDVs9Axz6/LENAKtVO5kLqnufXtSuKw4afdjdnL1WHV9c9C0E62qLr3uhq7NvCd4tnhgOEa3jjakNly20TRAIAXrH6rRayPrMOsTa28rT5YDFY/U+pPVIanYqKxUrI5siK2cbZ9tt62THgLeMV24nJYtaC79HxipaelCKjOrKqvH69Heop58HngdyK1FrwHrGl/K6Jlpfandat/riB7lnmRerN7v7V2vXWu6KpighiiQ6U/p5upXXslffp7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";
+// ===== Push/fold 6-max : équilibre de Nash en jetons (tapis ou fold au premier de parole) =====
+// Modèle : tous les joueurs ont le même tapis S (en bb), blindes 0,5/1, ante de la BB en option (argent mort).
+// Le premier joueur à entrer pousse ou folde ; derrière lui, chaque joueur paie ou folde tant que personne n'a payé.
+// Approximation : un seul payeur au plus (les surpaiements sont ignorés).
+const PF_SEATS = ["UTG", "HJ", "CO", "BTN", "SB", "BB"];
+const PF_POST = [0, 0, 0, 0, 0.5, 1];
+let PF_EQ = null, PF_W = null, PF_N = null;
+function pfInit() {
+  if (PF_EQ) return;
+  const bin = typeof atob === "function" ? atob(EQUITY_B64) : Buffer.from(EQUITY_B64, "base64").toString("binary");
+  PF_EQ = new Float32Array(169 * 169);
+  let q = 0;
+  for (let x = 0; x < 169; x++) for (let y = x; y < 169; y++) {
+    const e = (bin.charCodeAt(q) | (bin.charCodeAt(q + 1) << 8)) / 65535; q += 2;
+    PF_EQ[x * 169 + y] = e; PF_EQ[y * 169 + x] = 1 - e;
+  }
+  // combos de chaque classe, puis nombre de paires de combos compatibles entre classes (effet des cartes bloquées)
+  const cls = [];
+  for (let i = 0; i < 13; i++) for (let j = 0; j < 13; j++) {
+    const hi = 12 - Math.min(i, j), lo = 12 - Math.max(i, j), list = [];
+    for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) {
+      if (i === j) { if (a < b) list.push([hi * 4 + a, hi * 4 + b]); }
+      else if ((i < j) === (a === b)) list.push([hi * 4 + a, lo * 4 + b]);
+    }
+    cls.push(list);
+  }
+  PF_N = cls.map(l => l.length);
+  PF_W = new Float32Array(169 * 169);
+  for (let x = 0; x < 169; x++) for (let y = x; y < 169; y++) {
+    let n = 0;
+    for (const h of cls[x]) for (const g of cls[y]) if (h[0] !== g[0] && h[0] !== g[1] && h[1] !== g[0] && h[1] !== g[1]) n++;
+    PF_W[x * 169 + y] = PF_W[y * 169 + x] = n;
+  }
+}
+// Résout les 5 sous-jeux (un par position du pousseur). Renvoie { push[p][classe], call[p][j][classe] } en fréquences 0..1.
+function pfSolve(S, ante, iters) {
+  pfInit();
+  iters = iters || 400;
+  const push = [], call = [];
+  const q = new Float64Array(169), eq = new Float64Array(169);
+  // pour chaque main h : probabilité que la range r paie (q) et équité de h contre cette range payeuse (eq)
+  const versus = (r) => {
+    for (let h = 0; h < 169; h++) {
+      let tot = 0, cw = 0, ce = 0; const o = h * 169;
+      for (let g = 0; g < 169; g++) { const w = PF_W[o + g]; tot += w; if (r[g] > 0) { const x = r[g] * w; cw += x; ce += x * PF_EQ[o + g]; } }
+      q[h] = cw / tot; eq[h] = cw > 0 ? ce / cw : 0;
+    }
+  };
+  for (let p = 0; p < 5; p++) {
+    const P = new Float64Array(169).fill(0.5), C = [], behind = [];
+    for (let j = p + 1; j < 6; j++) { behind.push(j); C.push(new Float64Array(169).fill(0.2)); }
+    const deadAll = ante + behind.reduce((s, j) => s + PF_POST[j], 0);   // ce que le pousseur gagne si tout le monde folde
+    const evPush = new Float64Array(169), noCall = new Float64Array(169);
+    for (let t = 1; t <= iters; t++) {
+      // meilleure réponse du pousseur
+      evPush.fill(0); noCall.fill(1);
+      behind.forEach((j, n) => {
+        versus(C[n]);
+        const winAmt = S + deadAll - PF_POST[j];   // gain net si le tapis payé par j est gagné
+        for (let h = 0; h < 169; h++) { const pj = noCall[h] * q[h]; evPush[h] += pj * (eq[h] * (winAmt + S) - S); noCall[h] *= 1 - q[h]; }
+      });
+      const a = 2 / (t + 2);   // moyenne pondérée vers les dernières itérations
+      for (let h = 0; h < 169; h++) { const ev = evPush[h] + noCall[h] * deadAll + PF_POST[p]; P[h] += ((ev > 0 ? 1 : 0) - P[h]) * a; }   // comparé au fold (-blinde posée)
+      // meilleure réponse de chaque payeur face à la range de tapis
+      versus(P);
+      behind.forEach((j, n) => {
+        const pot = 2 * S + deadAll - PF_POST[j];
+        for (let g = 0; g < 169; g++) { const ev = eq[g] * pot - S + PF_POST[j]; C[n][g] += ((ev > 0 && q[g] > 0 ? 1 : 0) - C[n][g]) * a; }
+      });
+    }
+    push.push(P); const cj = new Array(6).fill(null); behind.forEach((j, n) => cj[j] = C[n]); call.push(cj);
+  }
+  return { push, call, S, ante };
+}
+// 3-bet à tapis face à une relance : celui de derrière (siège j) pousse ou folde, l'ouvreur (siège o) paie ou folde.
+// openW : poids de chaque classe dans la range d'ouverture ; open : taille de la relance en bb.
+// Renvoie { jam[classe], call[classe] } ; call est la fréquence de call de l'ouvreur avec cette main, sachant qu'il a ouvert.
+function pfResteal(S, ante, o, j, openW, open, iters) {
+  pfInit();
+  iters = iters || 300;
+  const dead = ante + (o !== 4 && j !== 4 ? 0.5 : 0) + (o !== 5 && j !== 5 ? 1 : 0);
+  const J = new Float64Array(169).fill(0.2), C = new Float64Array(169).fill(0.5), brJ = new Float64Array(169), brC = new Float64Array(169);
+  for (let t = 1; t <= iters; t++) {
+    for (let g = 0; g < 169; g++) {
+      let tot = 0, cw = 0, ce = 0; const b = g * 169;
+      for (let h = 0; h < 169; h++) { const w = openW[h] * PF_W[b + h]; if (w > 0) { tot += w; const x = w * C[h]; cw += x; ce += x * PF_EQ[b + h]; } }
+      const q = tot > 0 ? cw / tot : 0, eq = cw > 0 ? ce / cw : 0;
+      brJ[g] = (1 - q) * (open + dead) + q * (eq * (2 * S + dead) - S) + PF_POST[j] > 0 ? 1 : 0;
+    }
+    for (let h = 0; h < 169; h++) {
+      let tot = 0, ce = 0; const b = h * 169;
+      for (let g = 0; g < 169; g++) { const w = J[g] * PF_W[b + g]; if (w > 0) { tot += w; ce += w * PF_EQ[b + g]; } }
+      brC[h] = tot > 0 && (ce / tot) * (2 * S + dead) - S > -open ? 1 : 0;
+    }
+    const a = 2 / (t + 2);
+    for (let k = 0; k < 169; k++) { J[k] += (brJ[k] - J[k]) * a; C[k] += (brC[k] - C[k]) * a; }
+  }
+  return { jam: J, call: C };
+}
+// part des mains jouées (en % des 1326 combos)
+function pfPct(r) { pfInit(); let s = 0; for (let k = 0; k < 169; k++) s += r[k] * PF_N[k]; return 100 * s / 1326; }
+if (typeof module !== "undefined") module.exports = { pfSolve, pfResteal, pfPct, pfInit, PF_SEATS };
+
+</script>
+<script>
+// ===== Lecture d'un historique de main Winamax (texte copié depuis le logiciel ou le fichier d'historique) =====
+// Renvoie { bb, players:[{name, seat, stack}], order:[noms dans l'ordre de parole préflop], hero, heroCards:[c1,c2],
+//           antes, posted:{nom: mise}, preflop:[actions], flop:{cards, actions}, turn:{...}, river:{...} }
+// Une action : { name, type: fold|check|call|bet|raise, amount, to, allin }. Les montants sont en jetons.
+function parseWinamax(text) {
+  const num = x => parseFloat(String(x).replace(/[€\s]/g, "").replace(",", "."));
+  const card = t => { const r = "23456789TJQKA".indexOf(t[0].toUpperCase()), s = "cdhs".indexOf(t[1].toLowerCase()); if (r < 0 || s < 0) throw new Error("Carte illisible : " + t); return r * 4 + s; };
+  const cards = t => (t.match(/[2-9TJQKA][cdhs]/gi) || []).map(card);
+  const lines = text.replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean);
+  const start = lines.findIndex(l => /^Winamax Poker/i.test(l));
+  if (start < 0) throw new Error("Je ne reconnais pas un historique Winamax : la première ligne doit commencer par « Winamax Poker ».");
+  const head = lines[start];
+  if (!/hold'?em no limit/i.test(head)) throw new Error("Seul le Texas Hold'em no limit est géré.");
+  const bl = /\(([^()]*\/[^()]*)\)\s*-\s*\d{4}\//.exec(head) || /no limit\s*\(([^()]*)\)/i.exec(head);
+  if (!bl) throw new Error("Blindes introuvables dans la première ligne de l'historique.");
+  const parts = bl[1].split("/").map(num), bb = parts[parts.length - 1];
+  if (!(bb > 0)) throw new Error("Montant de la grosse blinde illisible.");
+  const h = { bb, players: [], posted: {}, antes: 0, preflop: [], flop: null, turn: null, river: null, hero: null, heroCards: null };
+  let section = "seats", button = null, sbName = null, bbName = null;
+  const byName = () => h.players.map(p => p.name).sort((a, b) => b.length - a.length);
+  for (let i = start + 1; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^Winamax Poker/i.test(l)) break;   // main suivante collée à la suite
+    let m;
+    if ((m = /^Table: .*Seat #(\d+) is the button/i.exec(l))) { button = +m[1]; continue; }
+    if (/^\*\*\* ANTE\/BLINDS \*\*\*/i.test(l)) { section = "blinds"; continue; }
+    if (/^\*\*\* PRE-?FLOP \*\*\*/i.test(l)) { section = "preflop"; continue; }
+    if ((m = /^\*\*\* FLOP \*\*\*\s*\[([^\]]+)\]/i.exec(l))) { section = "flop"; h.flop = { cards: cards(m[1]), actions: [] }; continue; }
+    if ((m = /^\*\*\* TURN \*\*\*.*\[([^\]]+)\]\s*$/i.exec(l))) { section = "turn"; h.turn = { cards: cards(m[1]), actions: [] }; continue; }
+    if ((m = /^\*\*\* RIVER \*\*\*.*\[([^\]]+)\]\s*$/i.exec(l))) { section = "river"; h.river = { cards: cards(m[1]), actions: [] }; continue; }
+    if (/^\*\*\* (SHOW ?DOWN|SUMMARY)/i.test(l)) break;
+    if (section === "seats") {
+      if ((m = /^Seat (\d+): (.*) \(([\d.,]+)/.exec(l))) h.players.push({ seat: +m[1], name: m[2], stack: num(m[3]) });
+      continue;
+    }
+    if ((m = /^Dealt to (.+) \[([^\]]+)\]/i.exec(l))) { h.hero = m[1]; h.heroCards = cards(m[2]); continue; }
+    const name = byName().find(n => l.startsWith(n + " "));
+    if (!name) continue;
+    const rest = l.slice(name.length + 1);
+    if ((m = /^posts (ante|small blind|big blind) ([\d.,]+)/i.exec(rest))) {
+      const v = num(m[2]), k = m[1].toLowerCase();
+      if (k === "ante") h.antes += v; else { h.posted[name] = (h.posted[name] || 0) + v; if (k === "small blind") sbName = name; else bbName = name; }
+      continue;
+    }
+    if (section === "blinds") continue;
+    const allin = /is all-?in/i.test(rest); let a = null;
+    if (/^folds/i.test(rest)) a = { type: "fold" };
+    else if (/^checks/i.test(rest)) a = { type: "check" };
+    else if ((m = /^calls ([\d.,]+)/i.exec(rest))) a = { type: "call", amount: num(m[1]) };
+    else if ((m = /^bets ([\d.,]+)/i.exec(rest))) a = { type: "bet", amount: num(m[1]), to: num(m[1]) };
+    else if ((m = /^raises ([\d.,]+) to ([\d.,]+)/i.exec(rest))) a = { type: "raise", amount: num(m[1]), to: num(m[2]) };
+    if (!a) continue;
+    a.name = name; a.allin = allin;
+    (section === "preflop" ? h.preflop : h[section].actions).push(a);
+  }
+  if (h.players.length < 2) throw new Error("Je ne trouve pas les lignes « Seat N: joueur (tapis) » de l'historique.");
+  if (h.players.length > 6) throw new Error("Cette main se joue à plus de 6 joueurs : l'outil ne gère que le 6-max.");
+  if (!h.hero || !h.heroCards || h.heroCards.length !== 2) throw new Error("Je ne trouve pas la ligne « Dealt to ... [cartes] » avec tes deux cartes.");
+  // ordre de parole préflop : le premier après la grosse blinde, puis dans le sens des sièges, jusqu'à la grosse blinde
+  const seats = h.players.slice().sort((a, b) => a.seat - b.seat);
+  let iBB = seats.findIndex(p => p.name === bbName);
+  if (iBB < 0) {
+    const iBtn = seats.findIndex(p => p.seat === button);
+    if (iBtn < 0) throw new Error("Impossible de situer les blindes dans cet historique.");
+    iBB = (iBtn + (seats.length === 2 ? 1 : 2)) % seats.length;
+  }
+  h.order = seats.map((_, k) => seats[(iBB + 1 + k) % seats.length].name);
+  h.sb = sbName; h.bbName = seats[iBB].name;
+  return h;
+}
+if (typeof module !== "undefined") module.exports = { parseWinamax };
+
+</script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const SYM = { c: "♣", d: "♦", h: "♥", s: "♠" };
+  const cardTxt = c => '<span class="cd s-' + SUITS[c & 3] + '">' + RANKS[c >> 2] + SYM[SUITS[c & 3]] + '</span>';
+  const cardTile = c => '<span class="card s-' + SUITS[c & 3] + '"><b>' + RANKS[c >> 2] + '</b><i>' + SYM[SUITS[c & 3]] + '</i></span>';
+  const fmt = x => (Math.round(x * 100) / 100).toString();
+  let names = ["OOP", "IP"];
+  const who = p => names[p];
+  const cname = k => { const i = Math.floor(k / 13), j = k % 13; return i === j ? RANKS[12 - i] + RANKS[12 - i] : i < j ? RANKS[12 - i] + RANKS[12 - j] + "s" : RANKS[12 - j] + RANKS[12 - i] + "o"; };
+  const FIELDS = ["board", "hero", "pre", "hpos", "depth", "vdepth", "pot", "stack", "r0", "r1", "bf", "bt", "br", "rx", "maxr", "samp"];
+  const STREET = ["flop", "turn", "river"];
+  let solver = null, path = [], rootBoard = [], running = false, stopFlag = false, selKey = null, stats = null, maxIt = 600, cur = null, wasm = null;
+  let hero = [], heroSide = null, heroIdx = -1, decisions = [], pres = null;
+  // une étape de calcul par street : les étapes précédentes sont gardées pour pouvoir revenir en arrière
+  let stages = [], curCfg = null, curCard = null, replay = null, replayNote = "", wasmBytes = null, importHead = "";
+
+  try {
+    const sv = JSON.parse(localStorage.getItem("solveur-main-v4") || "null");
+    if (sv) { FIELDS.forEach(f => { if (typeof sv[f] === "string") $(f).value = sv[f]; }); if (typeof sv.allin === "boolean") $("allin").checked = sv.allin; }
+  } catch (e) {}
+  function save() {
+    try { const o = { allin: $("allin").checked, ante: $("ante").checked }; FIELDS.forEach(f => o[f] = $(f).value); localStorage.setItem("solveur-main-v4", JSON.stringify(o)); } catch (e) {}
+  }
+  function parseBoardN(txt) {
+    const m = txt.replace(/[\s,]/g, "");
+    if (m.length % 2 || m.length < 6 || m.length > 10) throw new Error("Choisis 3 cartes (flop), 4 (turn) ou 5 (river) pour le board.");
+    const cs = []; for (let i = 0; i < m.length; i += 2) cs.push(parseCard(m.substr(i, 2)));
+    if (new Set(cs).size !== cs.length) throw new Error("Le board contient deux fois la même carte.");
+    return cs;
+  }
+  const boardNow = () => rootBoard.slice();
+  const heroTxt = () => hero.map(cardTxt).join("");
+  const showBoard = cards => { $("cards").innerHTML = cards.map(cardTile).join(""); };
+
+  // ----- moteur WebAssembly (flop, turn, river) : même interface que le moteur JS de secours -----
+  class WasmSolver {
+    constructor(ex, cfg) {
+      this.ex = ex; this.P = cfg.pot;
+      const used = new Set(cfg.board), a = new Array(44).fill(0);
+      a[0] = cfg.board.length; cfg.board.forEach((c, i) => a[1 + i] = c);
+      a[6] = cfg.pot; a[7] = cfg.stack; a[8] = cfg.allin; a[9] = cfg.maxRaises; a[10] = 1500; a[38] = cfg.subTurn || 0; a[39] = cfg.subRiver || 0;
+      STREET.forEach((st, i) => {
+        const c = cfg.streets[st], o = 11 + i * 9, b = c.bet.slice(0, 4), r = c.raise.slice(0, 3);
+        a[o] = b.length; b.forEach((v, k) => a[o + 1 + k] = v); a[o + 5] = r.length; r.forEach((v, k) => a[o + 6 + k] = v);
+      });
+      this.hands = [0, 1].map(p => {
+        const hs = [];
+        for (const [key, w] of cfg.ranges[p]) { const x = Math.floor(key / 52), y = key % 52; if (w > 0 && !used.has(x) && !used.has(y)) hs.push({ a: x, b: y, w }); }
+        return hs;
+      });
+      a[40] = this.hands[0].length; a[41] = this.hands[1].length;
+      for (const p of [0, 1]) for (const h of this.hands[p]) a.push(h.a, h.b, h.w);
+      new Float32Array(ex.memory.buffer, ex.in_buf(), a.length).set(a);
+      const rc = ex.setup();
+      if (rc === -1) throw new Error("Arbre trop gros pour le navigateur (plus de 1,5 Go). Choisis moins de tailles de mise ou un échantillon de cartes plus petit dans les réglages.");
+      if (rc === -2) throw new Error("Une des ranges est vide une fois les cartes du board retirées.");
+      if (rc !== 1) throw new Error("Mémoire insuffisante pour ce calcul. Choisis un arbre plus petit.");
+      this.n = [ex.hand_count(0), ex.hand_count(1)];
+      this.nodes = ex.node_count(); this.mb = ex.need_mb();
+    }
+    get iter() { return this.ex.iterations(); }
+    iterate(k) { this.ex.iterate(k); }
+    exploitability() { return this.ex.exploitability(); }
+    totalValue(p) { return this.ex.total_value(p, 0); }
+    view(p) {
+      const ex = this.ex;
+      new Int32Array(ex.memory.buffer, ex.path_buf(), 64).set(p);
+      const t = ex.view(p.length);
+      if (t < 0) throw new Error("Chemin invalide dans l'arbre.");
+      const o = new Float32Array(ex.memory.buffer, ex.view_buf(), 32);
+      const f32 = (ptr, len) => Array.from(new Float32Array(ex.memory.buffer, ptr, len));
+      const nd = { c: [o[4], o[5]], player: o[1], base: o[8], street: o[7] }, pot = o[3];
+      const res = { node: nd, pot, reach: [f32(ex.reach_ptr(0), this.n[0]), f32(ex.reach_ptr(1), this.n[1])] };
+      if (t === 2) { nd.terminal = 'fold'; nd.winner = o[6]; return res; }
+      if (t === 3) { nd.terminal = 'showdown'; return res; }
+      if (t === 1) { nd.chance = true; nd.allin = o[9] === 1; return res; }
+      const pl = nd.player, np = this.n[pl], nA = o[2], facing = nd.c[1 - pl] > nd.c[pl] + 1e-4;
+      nd.actions = [];
+      for (let a = 0; a < nA; a++) {
+        const k = o[12 + a], amt = o[18 + a], put = amt - nd.base;
+        if (k === 0) nd.actions.push({ label: "Fold", kind: 'fold' });
+        else if (k === 1) nd.actions.push({ label: "Check", kind: 'check' });
+        else if (k === 2) nd.actions.push({ label: "Call", kind: 'call' });
+        else if (k === 3) nd.actions.push({ label: "Mise " + fmt(put), kind: 'bet', put, pctPot: (amt - nd.c[pl]) / pot });
+        else if (k === 4) nd.actions.push({ label: "Relance à " + fmt(put), kind: 'raise', put });
+        else nd.actions.push({ label: "All-in " + fmt(put), kind: facing ? 'raise' : 'bet', put, allin: true, pctPot: (amt - nd.c[pl]) / pot });
+      }
+      const nn = x => Number.isNaN(x) ? null : x;
+      res.strat = f32(ex.strat_ptr(), nA * np);
+      res.ev = f32(ex.ev_ptr(), np).map(nn);
+      const ea = f32(ex.evact_ptr(), nA * np);
+      res.evAct = nd.actions.map((_, a) => ea.slice(a * np, (a + 1) * np).map(nn));
+      res.weight = f32(ex.weight_ptr(), np);
+      return res;
+    }
+  }
+
+  const nums = t => t.split(/[,;\s]+/).filter(Boolean).map(x => { const v = parseFloat(x); if (!(v > 0)) throw new Error("Taille de mise invalide : « " + x + " »."); return v; });
+  // tailles de mise : détaillées pour la street en cours, une seule taille pour les streets suivantes
+  function stageCfg(board, pot, stack, ranges) {
+    const nb = board.length, rx = nums($("rx").value), now = nums($(nb === 3 ? "bf" : nb === 4 ? "bt" : "br").value), later = [66];
+    const st = i => ({ bet: i === nb - 3 ? now : later, raise: i === nb - 3 ? rx : [] });
+    const sp = nb === 3 ? $("samp").value.split("x").map(Number) : [0, 0];
+    return { board, pot, stack, ranges, streets: { flop: st(0), turn: st(1), river: st(2) }, allin: $("allin").checked ? 1.5 : 0,
+      maxRaises: Math.max(1, parseInt($("maxr").value) || 2), subTurn: sp[0] || 0, subRiver: sp[1] || 0 };
+  }
+  const heroKey = () => Math.max(hero[0], hero[1]) * 52 + Math.min(hero[0], hero[1]);
+  function readCfg() {
+    const pot = parseFloat($("pot").value), stack = parseFloat($("stack").value);
+    if (!(pot > 0)) throw new Error("Le pot doit être supérieur à 0.");
+    if (!(stack >= 0)) throw new Error("Le tapis restant doit être un nombre positif ou nul.");
+    if (!pres || !pres.done) throw new Error("Termine d'abord l'action préflop (étape 2) : il faut arriver à deux joueurs au flop.");
+    const board = parseBoardN($("board").value), ranges = [parseRange($("r0").value), parseRange($("r1").value)];
+    if (hero.length === 2 && hero.some(c => board.includes(c))) throw new Error("Une de tes cartes est aussi sur le board.");
+    if (hero.length === 2 && pres.heroSide != null && !(ranges[pres.heroSide].get(heroKey()) > 0)) ranges[pres.heroSide].set(heroKey(), 1);
+    return stageCfg(board, pot, stack, ranges);
+  }
+  const newEngine = () => wasmBytes ? WebAssembly.instantiate(wasmBytes, {}).then(r => r.instance.exports) : Promise.resolve(null);
+  function makeSolver(cfg, ex) {
+    if (ex) return new WasmSolver(ex, cfg);
+    if (cfg.board.length !== 5) throw new Error("Ce navigateur ne permet pas de lancer le moteur complet. Seuls les spots river (5 cartes) sont disponibles ici.");
+    const s = new Solver({ board: cfg.board, pot: cfg.pot, stack: cfg.stack, ranges: cfg.ranges, bet: [cfg.streets.river.bet, cfg.streets.river.bet], raise: [cfg.streets.river.raise, cfg.streets.river.raise], allin: cfg.allin > 0, maxRaises: cfg.maxRaises });
+    s.nodes = s.nodeCount; s.mb = 0;
+    return s;
+  }
+  const human = ms => ms < 90000 ? Math.round(ms / 1000) + " s" : Math.round(ms / 60000) + " min";
+  function measure() { stats = { expl: solver.exploitability(), ev0: solver.totalValue(0, false), ev1: solver.totalValue(1, false) }; }
+  function showStats(tStart) {
+    let t = String(solver.iter);
+    if (running && tStart != null && solver.iter > 0) { const left = (performance.now() - tStart) / solver.iter * (maxIt - solver.iter); t += " / " + maxIt + (left > 5000 ? " · reste au plus " + human(left) : ""); }
+    $("st-iter").textContent = t;
+    $("st-expl").textContent = stats ? Math.max(0, stats.expl).toFixed(2) + " % du pot" : "…";
+    $("st-ev0").textContent = stats ? stats.ev0.toFixed(2) + " bb" : "…";
+    $("st-ev1").textContent = stats ? stats.ev1.toFixed(2) + " bb" : "…";
+    $("st-n").textContent = solver.n[0] + " / " + solver.n[1];
+    $("st-tree").textContent = Math.round(solver.nodes).toLocaleString("fr-FR") + " nœuds" + (solver.mb >= 1 ? " · " + Math.round(solver.mb) + " Mo" : "");
+  }
+  const DEF = { 3: [100, 1], 4: [150, 0.5], 5: [400, 0.1] };   // itérations max et précision visée (% du pot) par street
+  // lance le calcul d'une étape (street) ; cardLabel : carte qui ouvre l'étape, pour le fil d'actions
+  function runStage(cfg, cardLabel) {
+    running = true; stopFlag = false; $("go").textContent = "Arrêter le calcul"; $("prog").style.width = "0%";
+    showBoard(cfg.board); $("acts").innerHTML = ""; $("mix").hidden = true; $("work").hidden = true; $("pick").hidden = true; $("advice").hidden = true;
+    $("info").textContent = "Calcul " + ["du flop", "du turn", "de la river"][cfg.board.length - 3] + " en cours…";
+    newEngine().then(ex => {
+      try { solver = makeSolver(cfg, ex); } catch (e) { running = false; $("go").textContent = "Calculer"; $("info").textContent = e.message; $("err").textContent = e.message; replay = null; return; }
+      curCfg = cfg; curCard = cardLabel || null; rootBoard = cfg.board.slice(); path = []; selKey = null; stats = null; cur = null;
+      heroIdx = heroSide != null ? solver.hands[heroSide].findIndex(h => (h.a === hero[0] && h.b === hero[1]) || (h.a === hero[1] && h.b === hero[0])) : -1;
+      maxIt = DEF[cfg.board.length][0]; const target = DEF[cfg.board.length][1];
+      const tStart = performance.now(); let nextCheck = 20;
+      drawCrumbs(); showStats(tStart); drawTable(cfg.pot, [0, 0], 0, -1);
+      setTimeout(function step() {
+        const t0 = performance.now(); let checked = false;
+        do {
+          solver.iterate(1);
+          if (solver.iter >= nextCheck) { measure(); nextCheck = solver.iter + ((performance.now() - tStart) / solver.iter > 300 ? 20 : 40); checked = true; if (stats.expl <= target) stopFlag = true; }
+        } while (performance.now() - t0 < 40 && solver.iter < maxIt && !checked);
+        if (stopFlag || solver.iter >= maxIt) {
+          if (!checked) measure();
+          running = false; $("go").textContent = "Calculer"; $("prog").style.width = "100%";
+          if (replay) replayStep(); else render();
+        } else {
+          $("prog").style.width = (100 * solver.iter / maxIt) + "%";
+          showStats(tStart); setTimeout(step, 0);
+        }
+      }, 30);
+    });
+  }
+  function solve() {
+    if (running) { stopFlag = true; replay = null; return; }
+    let cfg;
+    try { cfg = readCfg(); } catch (e) { $("err").textContent = e.message; replay = null; return; }
+    $("err").textContent = ""; save();
+    stages = []; decisions = []; heroSide = hero.length === 2 ? pres.heroSide : null;
+    solvedKey = spotKey(); staleNow = false; $("stale").hidden = true; $("nodepanel").hidden = false;
+    drawBilan(); runStage(cfg, null);
+  }
+  // carte suivante : nouvelle étape, calculée à partir des ranges qui arrivent à ce point
+  function deal(c) {
+    if (running || !solver) return;
+    const v = solver.view(path.map(x => x.v)), nb = rootBoard.length;
+    if (!v.node.chance || v.node.allin) return;
+    const ranges = [0, 1].map(p => { const m = new Map(); solver.hands[p].forEach((h, x) => { const w = v.reach[p][x]; if (w > 1e-4 && h.a !== c && h.b !== c) m.set(Math.max(h.a, h.b) * 52 + Math.min(h.a, h.b), Math.min(1, w)); }); return m; });
+    if (heroSide != null && !(ranges[heroSide].get(heroKey()) >= 0.02)) ranges[heroSide].set(heroKey(), 0.02);
+    if (!ranges[0].size || !ranges[1].size) { $("info").textContent = "Une des ranges est vide à ce point de l'arbre : impossible de continuer sur cette ligne."; return; }
+    let cfg;
+    try { cfg = stageCfg(rootBoard.concat([c]), v.pot, Math.max(0, curCfg.stack - v.node.c[0]), ranges); } catch (e) { $("err").textContent = e.message; return; }
+    stages.push({ solver, path, rootBoard, heroIdx, stats, cfg: curCfg, card: curCard });
+    runStage(cfg, (nb === 3 ? "Turn " : "River ") + RANKS[c >> 2] + SYM[SUITS[c & 3]]);
+  }
+  // pot au centre, tapis restants et mises de la street de chaque côté
+  function drawTable(pot, c, base, actor) {
+    const rem = [0, 1].map(p => Math.max(0, curCfg.stack - c[p]));
+    for (const p of [0, 1]) {
+      const bet = c[p] - base, el = $("pb" + p);
+      el.className = "seat" + (actor === p ? " turn" : "");
+      el.innerHTML = '<span class="sn">' + who(p) + (heroSide === p ? " · toi" : "") + '</span><b>' + fmt(rem[p]) + ' bb</b>' + (bet > 0.001 ? '<span class="bet">mise ' + fmt(bet) + '</span>' : '<small>tapis restant</small>');
+    }
+    $("potv").textContent = fmt(pot) + " bb";
+    $("potbar").style.width = Math.min(100, 100 * pot / (pot + rem[0] + rem[1])).toFixed(1) + "%";
+    $("pots").textContent = "tapis restant = " + (Math.min(rem[0], rem[1]) / pot).toFixed(1) + " fois le pot";
+  }
+  function drawCrumbs() {
+    const all = stages.map(s => ({ path: s.path, card: s.card })).concat([{ path, card: curCard }]);
+    let h = "", first = true;
+    all.forEach((st, si) => {
+      const last = si === all.length - 1;
+      if (st.card || first) h += (first ? "" : '<span class="sep">›</span>') + '<button type="button" class="crumb' + (last && !st.path.length ? ' cur' : '') + '" data-s="' + si + '" data-i="0">' + (st.card || "Début") + '</button>';
+      first = false;
+      st.path.forEach((x, i) => { h += '<span class="sep">›</span><button type="button" class="crumb' + (last && i === st.path.length - 1 ? ' cur' : '') + '" data-s="' + si + '" data-i="' + (i + 1) + '">' + x.label + '</button>'; });
+    });
+    $("crumbs").innerHTML = h;
+  }
+  function goTo(si, i) {
+    if (running || !solver) return;
+    if (si < stages.length) { const st = stages[si]; stages.length = si; solver = st.solver; path = st.path; rootBoard = st.rootBoard; heroIdx = st.heroIdx; stats = st.stats; curCfg = st.cfg; curCard = st.card; }
+    path = path.slice(0, i); decisions = decisions.filter(d => d.stage < si || (d.stage === si && d.len < i)); replay = null; replayNote = "";
+    render();
+  }
+  // joue une action au noeud affiché ; note la décision si c'est celle du héros
+  function playAction(ai) {
+    const a = cur.nd.actions[ai];
+    if (cur.me) {
+      const evs = cur.nd.actions.map((_, i) => cur.v.evAct[i][heroIdx]); let bi = 0;
+      evs.forEach((e, i) => { if (e != null && (evs[bi] == null || e > evs[bi])) bi = i; });
+      decisions.push({ stage: stages.length, len: path.length, street: cur.street, played: a.label, f: cur.v.strat[ai * cur.np + heroIdx], evPlayed: evs[ai], evBest: evs[bi], best: cur.nd.actions[bi].label, pot: cur.pot });
+    }
+    path.push({ v: ai, label: who(cur.p) + " " + a.label });
+  }
+  // rejoue automatiquement les actions d'une main importée, tant qu'elles existent dans l'arbre
+  function replayStep() {
+    while (replay && replay.length) {
+      render();
+      const nx = replay[0];
+      if (!cur) {   // fin de street, tapis ou fin de main
+        const v = solver.view(path.map(x => x.v));
+        if (v.node.chance && !v.node.allin && nx.type === "card") { replay.shift(); deal(nx.card); return; }
+        if (!v.node.terminal && !(v.node.chance && v.node.allin)) replayNote = "La suite de la main importée ne correspond pas à l'arbre : continue à la main.";
+        replay = null; break;
+      }
+      if (nx.type === "card" || nx.side !== cur.p) { replayNote = "La suite de la main importée ne correspond pas à l'arbre : continue à la main."; replay = null; break; }
+      const acts = cur.nd.actions; let ai = -1;
+      if (nx.type === "fold" || nx.type === "check" || nx.type === "call") ai = acts.findIndex(a => a.kind === nx.type);
+      else {
+        const kind = nx.type === "bet" ? "bet" : "raise"; let best = Infinity;
+        acts.forEach((a, i) => { if (a.kind !== kind) return; const d = nx.allin && a.allin ? -1 : Math.abs(a.put - nx.put); if (d < best) { best = d; ai = i; } });
+      }
+      if (ai < 0) { replayNote = "L'action suivante de la main (" + nx.text + ") n'existe pas dans l'arbre calculé : continue à la main."; replay = null; break; }
+      replay.shift(); playAction(ai);
+    }
+    if (replay && !replay.length) { replay = null; replayNote = "Main importée rejouée jusqu'au bout. Les mises réelles sont rapprochées de la taille la plus proche dans l'arbre."; }
+    if (!replay && importHead) { $("hh-msg").textContent = importHead + "Analyse terminée : le bilan est à droite."; importHead = ""; }
+    render();
+  }
+  function color(nd, ai) {
+    const a = nd.actions[ai];
+    if (a.kind === 'fold') return "var(--a-fold)";
+    if (a.kind === 'check' || a.kind === 'call') return "var(--a-pass)";
+    if (a.allin) return "var(--a-b4)";
+    const ag = nd.actions.filter(x => (x.kind === 'bet' || x.kind === 'raise') && !x.allin), k = ag.indexOf(a);
+    return "var(--a-b" + (ag.length === 1 ? 2 : 1 + Math.round(k / (ag.length - 1) * 2)) + ")";
+  }
+  function render(tStart) {
+    if (!solver) return;
+    const v = solver.view(path.map(x => x.v)), nd = v.node, bnow = boardNow();
+    showBoard(bnow); showStats(tStart);
+    drawCrumbs(); $("replay-note").textContent = replayNote; $("replay-note").hidden = !replayNote;
+    $("pick").hidden = true; $("advice").hidden = true; drawBilan();
+    drawTable(v.pot, nd.c, nd.base || 0, nd.terminal || nd.chance ? -1 : nd.player);
+    const mine = heroSide != null && heroIdx >= 0;
+    if (nd.terminal || nd.chance) {
+      cur = null; $("acts").innerHTML = ""; $("mix").hidden = true; $("work").hidden = true;
+      if (nd.terminal === 'fold') $("info").innerHTML = '<span class="who">' + who(nd.winner) + '</span>remporte le pot, son adversaire a foldé. Reviens en arrière avec le fil ci-dessus.';
+      else if (nd.terminal) $("info").innerHTML = 'Showdown pour un pot de <b>' + fmt(v.pot) + ' bb</b>. Reviens en arrière avec le fil ci-dessus.';
+      else if (nd.allin) $("info").innerHTML = 'Les deux joueurs sont à tapis pour un pot de <b>' + fmt(v.pot) + ' bb</b> : plus de décision, les cartes restantes sont distribuées.';
+      else {
+        $("info").innerHTML = 'Fin du ' + (bnow.length === 3 ? 'flop' : 'turn') + ', pot <b>' + fmt(v.pot) + ' bb</b>. Choisis la carte ' + (bnow.length === 3 ? 'du turn' : 'de la river') + ' pour continuer.';
+        let h = "";
+        for (const su of [3, 2, 1, 0]) for (let r = 12; r >= 0; r--) { const c = r * 4 + su; h += '<button type="button" class="s-' + SUITS[su] + '" data-c="' + c + '"' + (bnow.includes(c) || hero.includes(c) ? ' disabled' : '') + ' aria-label="' + cardStr(c) + '">' + RANKS[r] + '</button>'; }
+        $("pickdeck").innerHTML = h; $("pick").hidden = false;
+      }
+      return;
+    }
+    $("work").hidden = false; $("mix").hidden = false;
+    const p = nd.player, np = solver.n[p], nA = nd.actions.length, toCall = nd.c[1 - p] - nd.c[p];
+    const me = mine && p === heroSide;
+    $("info").innerHTML = '<span class="who">' + who(p) + (me ? ' · toi' : '') + '</span>' + (me ? 'À toi de parler ' : mine ? 'Ton adversaire parle ' : 'doit parler ') + ["au flop", "au turn", "à la river"][bnow.length - 3] + (toCall > 1e-4 ? ' · <b>' + fmt(toCall) + ' bb</b> à payer pour un pot de ' + fmt(v.pot) + ' bb (il faut gagner ' + Math.round(100 * toCall / (v.pot + toCall)) + ' % du temps)' : '');
+    let wsum = 0; const tot = new Array(nA).fill(0);
+    for (let x = 0; x < np; x++) { wsum += v.weight[x]; for (let a = 0; a < nA; a++) tot[a] += v.weight[x] * v.strat[a * np + x]; }
+    const pct = tot.map(t => wsum > 0 ? 100 * t / wsum : 0);
+    $("mix").innerHTML = pct.map((q, ai) => '<i style="width:' + q.toFixed(2) + '%;background:' + color(nd, ai) + '"></i>').join("");
+    $("acts").innerHTML = nd.actions.map((a, ai) => {
+      const extra = a.pctPot != null && a.kind === 'bet' ? Math.round(a.pctPot * 100) + " % du pot" : a.kind === 'raise' ? "relance" : "&nbsp;";
+      return '<button type="button" class="act" data-a="' + ai + '" style="--c:' + color(nd, ai) + '"><span>' + a.label + '</span><b>' + pct[ai].toFixed(1) + ' %</b><small>' + extra + '</small></button>';
+    }).join("");
+    if (me) {
+      const x = heroIdx, rows = nd.actions.map((a, ai) => ({ ai, f: v.strat[ai * np + x], e: v.evAct[ai][x], label: a.label })).sort((u, w) => w.f - u.f);
+      $("advice").innerHTML = '<h3>Ta main ' + heroTxt() + ' : ' + (rows[0].f >= 0.85 ? 'joue ' + rows[0].label : 'stratégie mixte, surtout ' + rows[0].label) + '</h3>' +
+        rows.map((r, i) => '<div class="arow' + (i === 0 ? ' top' : '') + '"><i style="background:' + color(nd, r.ai) + '"></i><span>' + r.label + '</span><span>' + (100 * r.f).toFixed(0) + ' %</span><span>' + (r.e == null ? '–' : 'EV ' + r.e.toFixed(2)) + '</span></div>').join("") +
+        '<p>' + (v.reach[p][x] < 0.01 ? "Le solveur n'arrive presque jamais ici avec cette main : le conseil est moins fiable. " : "") + 'Clique ci-dessous l\'action que tu as jouée.</p>';
+      $("advice").hidden = false;
+    } else if (mine) {
+      $("advice").innerHTML = '<h3>À ' + who(p) + ' de parler</h3><p>Clique ci-dessous l\'action que ton adversaire a jouée. Les pourcentages montrent ce que ferait sa range entière.</p>';
+      $("advice").hidden = false;
+    }
+    const cells = Array.from({ length: 169 }, () => ({ cnt: 0, reach: 0, fr: new Array(nA).fill(0), hands: [] }));
+    const dead = new Set(bnow);
+    solver.hands[p].forEach((hd, x) => {
+      if (dead.has(hd.a) || dead.has(hd.b)) return;
+      const ra = hd.a >> 2, rb = hd.b >> 2, i = 12 - ra, j = 12 - rb, suited = (hd.a & 3) === (hd.b & 3);
+      const c = cells[ra === rb ? i * 13 + i : suited ? i * 13 + j : j * 13 + i], r = v.reach[p][x];
+      c.cnt++; c.reach += r; c.hands.push(x);
+      for (let a = 0; a < nA; a++) c.fr[a] += r * v.strat[a * np + x];
+    });
+    const myKey = mine ? cellOf(Math.max(hero[0], hero[1]), Math.min(hero[0], hero[1])) : -1;
+    if (me) selKey = myKey;
+    if (selKey == null || !cells[selKey].cnt) { let best = -1; cells.forEach((c, k) => { if (c.reach > best && c.cnt) { best = c.reach; selKey = k; } }); }
+    let top = 0; cells.forEach(c => { if (c.cnt && c.reach / c.cnt > top) top = c.reach / c.cnt; });
+    $("grid").innerHTML = cells.map((c, k) => {
+      if (!c.cnt) return '<div class="cell out"><span class="lbl">' + cname(k) + '</span></div>';
+      let g = "", acc = 0;
+      if (c.reach > 1e-9) {
+        const st = [];
+        for (let a = 0; a < nA; a++) { const w = 100 * c.fr[a] / c.reach; if (w > 0.05) { st.push(color(nd, a) + " " + acc.toFixed(1) + "% " + (acc + w).toFixed(1) + "%"); acc += w; } }
+        g = '<span class="fill" style="height:' + Math.max(4, Math.min(100, 100 * c.reach / c.cnt / top)).toFixed(1) + '%;background:linear-gradient(90deg,' + st.join(",") + ')"></span>';
+      }
+      return '<button type="button" class="cell' + (k === selKey ? ' sel' : '') + (me && k === myKey ? ' me' : '') + '" data-k="' + k + '" aria-label="' + cname(k) + '">' + g + '<span class="lbl">' + cname(k) + '</span></button>';
+    }).join("");
+    cur = { v, nd, cells, p, np, nA, me, pot: v.pot, street: bnow.length - 3 };
+    detail(selKey);
+  }
+  const dot = r => r < 0.005 ? "var(--a-pass)" : r < 0.03 ? "var(--a-b1)" : "var(--a-b3)";
+  function drawBilan() {
+    const rows = preDecisions().concat(staleNow ? [] : decisions);
+    $("bilan").hidden = !rows.length; if (!rows.length) return;
+    let lost = 0;
+    $("bilan-rows").innerHTML = rows.map(d => {
+      if (d.pre) return '<div class="brow"><i style="background:' + dot(d.f >= 0.5 ? 0 : d.f >= 0.1 ? 0.01 : 1) + '"></i><span>Préflop</span><span>' + d.played + '</span><span>' + (d.nash ? "L'équilibre push/fold le joue " : 'Les charts le jouent ') + (100 * d.f).toFixed(0) + ' % du temps</span><span>–</span></div>';
+      const loss = d.evBest != null && d.evPlayed != null ? Math.max(0, d.evBest - d.evPlayed) : null; if (loss) lost += loss;
+      return '<div class="brow"><i style="background:' + dot(loss == null ? 0 : loss / d.pot) + '"></i><span>' + ["Flop", "Turn", "River"][d.street] + '</span><span>' + d.played + '</span><span>Le solveur le joue ' + (100 * d.f).toFixed(0) + ' % du temps' + (loss > 0.005 && d.best !== d.played ? ' · meilleure EV : ' + d.best : '') + '</span><span>' + (loss == null ? '–' : loss < 0.005 ? '0 bb' : '−' + loss.toFixed(2) + ' bb') + '</span></div>';
+    }).join("");
+    $("bilan-sum").textContent = decisions.length && !staleNow ? "EV perdue après le flop sur cette main : " + lost.toFixed(2) + " bb. Vert : conforme au solveur. Orange : écart léger. Rouge : erreur nette (plus de 3 % du pot)." : (pres && pres.end ? "La main s'arrête au préflop." : "Tes décisions après le flop s'ajouteront ici au fur et à mesure.");
+  }
+  function detail(k) {
+    if (!cur || k == null || !cur.cells[k] || !cur.cells[k].cnt) return;
+    const { v, nd, cells, p, np } = cur, c = cells[k];
+    let ws = 0, es = 0;
+    c.hands.forEach(x => { if (v.ev[x] != null) { ws += v.weight[x]; es += v.weight[x] * v.ev[x]; } });
+    $("dt-name").textContent = cname(k);
+    $("dt-sub").innerHTML = who(p) + " · " + c.cnt + " combo" + (c.cnt > 1 ? "s" : "") + " · présence " + (100 * c.reach / c.cnt).toFixed(0) + " %<br>EV moyenne " + (ws > 0 ? (es / ws).toFixed(2) + " bb" : "–");
+    $("detail").innerHTML = c.hands.slice().sort((x, y) => v.reach[p][y] - v.reach[p][x]).map(x => {
+      const hd = solver.hands[p][x], ev = v.ev[x];
+      const segs = nd.actions.map((a, ai) => {
+        const f = v.strat[ai * np + x]; if (f < 0.005) return "";
+        const e = v.evAct[ai][x];
+        return '<i style="flex:' + f.toFixed(4) + ';background:' + color(nd, ai) + '" title="' + a.label + ' : ' + (100 * f).toFixed(1) + ' %, EV ' + (e == null ? "–" : e.toFixed(2) + " bb") + '">' + (f >= 0.14 ? Math.round(100 * f) + "%" : "") + '</i>';
+      }).join("");
+      return '<div class="crow' + (cur.me && x === heroIdx ? ' me' : '') + '"' + (v.reach[p][x] < 0.005 && !(cur.me && x === heroIdx) ? ' style="opacity:.4"' : '') + '><span>' + cardTxt(hd.a) + cardTxt(hd.b) + '</span><span class="sbar">' + segs + '</span><span class="ev">' + (ev == null ? "–" : ev.toFixed(2)) + '</span></div>';
+    }).join("");
+  }
+
+  // ----- Préflop siège par siège : ranges approximatives par rôle -----
+  const R = {
+    rfi: ["55+,A2s+,K8s+,Q9s+,J9s+,T9s,98s,87s,76s,65s,AJo+,KQo",
+      "44+,A2s+,K6s+,Q9s+,J9s+,T8s+,98s,87s,76s,65s,ATo+,KJo+,QJo",
+      "22+,A2s+,K5s+,Q8s+,J8s+,T7s+,97s+,86s+,75s+,65s,54s,ATo+,KTo+,QTo+,JTo",
+      "22+,A2s+,K2s+,Q4s+,J6s+,T6s+,96s+,85s+,75s+,64s+,54s,A4o+,K8o+,Q9o+,J9o+,T8o+,98o",
+      "22+,A2s+,K4s+,Q6s+,J7s+,T7s+,96s+,86s+,75s+,65s,54s,A7o+,K9o+,Q9o+,J9o+,T9o"],
+    bbCall: ["TT-22,AQs-A2s,KQs-K7s,QJs-Q9s,JTs-J8s,T9s-T8s,98s-97s,87s-86s,76s-75s,65s,54s,AQo-AJo,KQo",
+      "TT-22,AJs-A2s,KQs-K5s,QJs-Q8s,JTs-J8s,T9s-T7s,98s-96s,87s-86s,76s-75s,65s,54s,AJo-ATo,KQo-KJo,QJo",
+      "TT-22,AJs-A2s,KQs-K3s,QJs-Q6s,JTs-J7s,T9s-T7s,98s-96s,87s-85s,76s-75s,65s-64s,54s,AJo-A8o,KQo-KTo,QJo-QTo,JTo",
+      "99-22,TT:0.5,AJs-A2s,KQs-K2s,QJs-Q2s,JTs-J4s,T9s-T6s,98s-95s,87s-84s,76s-74s,65s-63s,54s-53s,43s,AJo-A4o,KQo-K8o,QJo-Q9o,JTo-J9o,T9o-T8o,98o,87o",
+      "TT-22,AJs-A2s,KQs-K2s,QJs-Q4s,JTs-J6s,T9s-T6s,98s-96s,87s-85s,76s-74s,65s-64s,54s,43s,AJo-A2o,KQo-K7o,QJo-Q8o,JTo-J8o,T9o-T8o,98o,87o"],
+    sbCall: "TT-66,AJs-ATs,KQs-KJs,QJs,JTs:0.5",
+    flatEarly: "JJ-55,AQs-ATs,KQs-KTs,QJs-QTs,JTs,T9s,98s,AQo:0.5",
+    flatLate: "TT-44,AJs-A8s,A5s-A4s,KQs-K9s,QJs-Q9s,JTs-J9s,T9s,98s,87s,76s,AQo:0.5,AJo:0.5,KQo:0.5",
+    tbEarly: "QQ+,JJ:0.5,AKs,AQs:0.5,A5s:0.5,KQs:0.3,AKo",
+    tbLate: "QQ+,JJ:0.6,TT:0.4,AKs,AQs:0.6,AJs:0.5,A5s-A4s:0.7,KQs:0.5,KJs:0.4,QJs:0.3,JTs:0.3,T9s:0.3,AKo,AQo:0.5,KQo:0.2",
+    bb3bBtn: "QQ+,JJ:0.7,TT:0.5,AKs,AQs,AJs:0.5,ATs:0.5,A5s-A2s:0.5,KQs:0.6,KJs:0.5,KTs:0.4,QJs:0.4,JTs:0.4,T9s:0.4,98s:0.3,87s:0.3,76s:0.3,65s:0.3,AKo,AQo:0.6,AJo:0.3,KQo:0.3",
+    bb3bSb: "TT+,AJs+,A5s-A2s:0.5,KJs+,QJs:0.5,JTs:0.5,T9s:0.5,AQo+,AJo:0.5,KQo:0.5",
+    sb3b: "88+,ATs+,A5s-A4s,KTs+,QTs+,JTs,T9s:0.5,AQo+,AJo:0.5,KQo:0.5",
+    callEarly: "QQ:0.5,JJ-88,AQs-AJs,KQs,QJs:0.5,JTs:0.5,AKo:0.3,AQo:0.3",
+    callCo: "JJ-66,QQ:0.5,AQs-ATs,A5s:0.5,KQs-KJs,KTs:0.5,QJs,JTs,T9s,98s:0.5,AQo:0.6,AKo:0.3",
+    callBtnBb: "JJ-33,QQ:0.4,AQs-A8s,A5s-A3s,KQs-K9s,QJs-Q9s,JTs-J9s,T9s-T8s,98s,87s,76s,65s,AQo,AJo:0.5,KQo,KJo:0.3,AKo:0.3",
+    callBtnSb: "JJ-55,QQ:0.5,AQs-ATs,A5s-A4s:0.5,KQs-KTs,QJs-QTs,JTs,T9s,98s,87s:0.5,76s:0.5,AQo,KQo:0.5,AKo:0.3",
+    callSb: "JJ-66,AQs-A9s,KQs-KTs,QJs-QTs,JTs,T9s,AQo,AJo:0.5,KQo:0.5"
+  };
+  const SEATS = ["UTG", "HJ", "CO", "BTN", "SB", "BB"], POST = [2, 3, 4, 5, 0, 1];
+  // Largeurs des ranges par profondeur. Sans ante : solutions 6-max de SolvePoker (solvepoker.app, CC BY 4.0), de 12 à 200 bb.
+  // Avec ante : largeurs d'ouverture chipEV de tournoi à 20 et 40 bb (GTO Ranges+, publiées par ThinkGTO) ; le reste est estimé.
+  const DEPTHS = [12, 20, 30, 50, 100, 200];
+  const W_RFI = [[15.5, 18.0, 22.8, 31.3, 54.6], [19.2, 22.0, 26.1, 32.7, 51.0], [19.5, 23.1, 29.0, 37.3, 47.1], [17.2, 22.4, 28.4, 41.6, 45.0], [16.8, 20.9, 27.7, 43.4, 38.1], [16.1, 20.4, 27.7, 46.0, 36.2]];
+  const ANTE_RFI = { 20: [22.4, 26.0, 31.9, 41.6], 40: [23.6, 28.5, 36.9, 52.0] };
+  const W_DEF = {   // [3-bet %, call %] à chaque profondeur
+    BBvBTN: [[22.3, 20.8], [18.7, 31.6], [16.4, 28.4], [14.4, 25.9], [14.3, 25.7], [13.1, 28.7]],
+    SBvBTN: [[17.5, 0.1], [17.3, 0.1], [15.4, 0.7], [13.7, 2.6], [15.0, 0.9], [14.7, 1.2]],
+    BTNvCO: [[11.4, 0.1], [11.4, 0.3], [10.6, 2.3], [10.2, 5.0], [14.3, 0.8], [17.4, 0.4]],
+    BBvCO: [[16.1, 22.8], [13.7, 30.2], [12.0, 24.8], [10.4, 20.8], [9.7, 20.5], [7.6, 22.1]],
+    BBvUTG: [[10.7, 22.4], [9.1, 27.3], [7.7, 21.9], [7.0, 16.1], [5.5, 17.6], [4.1, 18.0]],
+    COvUTG: [[8.6, 0.0], [8.0, 0.6], [7.4, 1.6], [7.8, 1.4], [8.2, 1.7], [9.6, 0.5]],
+    BTNvUTG: [[9.2, 0.0], [8.6, 0.9], [7.5, 3.0], [8.0, 2.9], [7.7, 4.9], [9.4, 2.0]]
+  };
+  function interp(rows, d, col) {
+    const D = DEPTHS; if (d <= D[0]) return rows[0][col]; if (d >= D[5]) return rows[5][col];
+    let i = 0; while (d > D[i + 1]) i++;
+    return rows[i][col] + (rows[i + 1][col] - rows[i][col]) * (d - D[i]) / (D[i + 1] - D[i]);
+  }
+  const anteOn = () => $("ante").checked;
+  // % d'ouverture de la position o (0 UTG .. 4 SB)
+  function rfiPct(o) {
+    const d = depthNow(), base = interp(W_RFI, d, o);
+    if (!anteOn()) return base;
+    if (o === 4) return Math.min(70, base * 1.1);
+    const f20 = ANTE_RFI[20][o] / interp(W_RFI, 20, o), f40 = ANTE_RFI[40][o] / interp(W_RFI, 40, o), t = Math.max(0, Math.min(1, (d - 20) / 20));
+    return base * (f20 + (f40 - f20) * t);
+  }
+  // [3-bet %, call %] du siège s face à l'ouverture du siège o
+  function defPct(s, o) {
+    const d = depthNow(), g = (k, c) => interp(W_DEF[k], d, c), mix = (a, b, c) => (g(a, c) + g(b, c)) / 2;
+    let tb, cl;
+    if (s === 5) {
+      if (o === 3 || o === 4) { tb = g("BBvBTN", 0); cl = g("BBvBTN", 1); } else if (o === 2) { tb = g("BBvCO", 0); cl = g("BBvCO", 1); }
+      else if (o === 1) { tb = mix("BBvUTG", "BBvCO", 0); cl = mix("BBvUTG", "BBvCO", 1); } else { tb = g("BBvUTG", 0); cl = g("BBvUTG", 1); }
+      if (anteOn()) { tb *= 1.1; cl *= 1.45; }
+      if (tb + cl > 65) cl = 65 - tb;
+    } else if (s === 4) {
+      const k = o === 3 ? 1 : o === 2 ? g("BBvCO", 0) / g("BBvBTN", 0) : g("BBvUTG", 0) / g("BBvBTN", 0);
+      tb = g("SBvBTN", 0) * k; cl = Math.max(g("SBvBTN", 1), anteOn() ? 3 : 0);
+    } else {
+      if (o === 2) { tb = g("BTNvCO", 0); cl = g("BTNvCO", 1); } else if (s === 3 && o === 1) { tb = mix("BTNvUTG", "BTNvCO", 0); cl = mix("BTNvUTG", "BTNvCO", 1); }
+      else if (s === 3) { tb = g("BTNvUTG", 0); cl = g("BTNvUTG", 1); } else { tb = g("COvUTG", 0) * (s === 2 && o === 1 ? 1.1 : s === 1 ? 0.9 : 1); cl = g("COvUTG", 1); }
+      if (anteOn()) cl = Math.max(cl, s === 3 ? 7 : 4);
+    }
+    return [tb, cl];
+  }
+  // classement des 169 mains : d'abord les paliers de nos ranges de référence, puis l'équité (avec un bonus de jouabilité)
+  let SCORE = null;
+  function score() {
+    if (SCORE) return SCORE;
+    pfInit(); SCORE = new Float64Array(169);
+    for (let k = 0; k < 169; k++) {
+      let tot = 0, e = 0; for (let g = 0; g < 169; g++) { const w = PF_W[k * 169 + g]; tot += w; e += w * PF_EQ[k * 169 + g]; }
+      const i = Math.floor(k / 13), j = k % 13, gap = Math.abs(i - j);
+      SCORE[k] = e / tot + (i < j ? 0.035 : 0) + (i !== j && gap === 1 ? 0.02 : i !== j && gap === 2 ? 0.01 : 0);
+    }
+    return SCORE;
+  }
+  const ORD = {};
+  function order(name, tiers) {
+    if (ORD[name]) return ORD[name];
+    const sc = score(), tw = tiers.map(classWeights), tier = k => { for (let t = 0; t < tw.length; t++) if (tw[t][k] > 0.5) return t; return tw.length; };
+    return (ORD[name] = Array.from({ length: 169 }, (_, k) => k).sort((a, b) => tier(a) - tier(b) || sc[b] - sc[a]));
+  }
+  function top(ord, pct) {
+    const w = new Float64Array(169); let left = pct * 13.26;
+    for (const k of ord) { if (left <= 0) break; const c = ccount(k); w[k] = Math.min(1, left / c); left -= c; }
+    return w;
+  }
+  const RC = {};
+  const memo = (key, f) => { const k = key + "|" + depthNow() + "|" + anteOn(); return RC[k] || (RC[k] = f()); };
+  const rfiW = o => memo("rfi" + o, () => top(order("rfi", R.rfi.slice(0, 4)), rfiPct(o)));
+  const tbRange = (t, o) => memo("tb" + t + o, () => top(order("tb", [R.tbEarly, R.tbLate, R.bb3bBtn, R.sb3b]), defPct(t, o)[0]));
+  const callRange = (c, o) => memo("cl" + c + o, () => {
+    const [tb, cl] = defPct(c, o), t3 = tbRange(c, o);
+    // on remplit la range de call dans l'ordre de défense, avec la part de chaque main qui n'est pas déjà 3-betée
+    const ord = c === 5 ? order("bb", [R.bbCall[0], R.bbCall[2], R.bbCall[3], R.bbCall[4]]) : order(c === 4 ? "sbf" : "flat", c === 4 ? [R.sbCall] : [R.flatEarly, R.flatLate]);
+    const w = new Float64Array(169); let left = cl * 13.26;
+    for (const k of ord) { if (left <= 0) break; const free = (1 - t3[k]) * ccount(k); if (free <= 0) continue; const take = Math.min(free, left); w[k] = take / ccount(k); left -= take; }
+    return w;
+  });
+  const call3bRange = (o, t) => memo("c3" + o + t, () => { const ch = classWeights(o <= 1 ? R.callEarly : o === 2 ? R.callCo : o === 3 ? (t === 4 ? R.callBtnSb : R.callBtnBb) : R.callSb), op = rfiW(o); return ch.map((x, k) => Math.min(x, op[k])); });
+  const PF_MAX = 15;   // en dessous de cette profondeur, le préflop se joue en tapis ou fold
+  const JAM_MAX = 25;  // jusqu'à cette profondeur, le 3-bet à tapis est proposé face à une relance
+  // tapis effectif : le plus petit des deux, seul compte ce que les deux joueurs peuvent perdre
+  const depthNow = () => { const a = parseFloat($("depth").value) || 40, b = parseFloat($("vdepth").value) || a; return Math.min(a, b); };
+  const openSize = o => o === 4 ? 3 : depthNow() <= 25 ? 2 : 2.2;
+  const tbSize = (t, o) => Math.round(openSize(o) * (t >= 4 ? (o === 4 ? 3 : 4) : 3) * 10) / 10;
+  const nashCache = {};
+  function resteal(o, j) {
+    const S = depthNow(), A = $("ante").checked ? 1 : 0, key = S + "|" + A + "|" + o + "|" + j;
+    return nashCache[key] || (nashCache[key] = pfResteal(S, A, o, j, rfiW(o), openSize(o), 300));
+  }
+  function nash() { const S = depthNow(), A = $("ante").checked ? 1 : 0, key = S + "|" + A; return nashCache[key] || (nashCache[key] = pfSolve(S, A, 400)); }
+  // rejoue la suite d'actions ("f" fold, "r" relance, "c" call, "3" 3-bet) et dit où on en est
+  function preState(acts) {
+    let i = 0, opener = -1, caller = -1, tb = -1, shover = -1; const log = [], short = depthNow() <= PF_MAX;
+    for (let s = 0; s < 5; s++) { const a = acts[i]; if (!a) return { seat: s, opts: short ? ["f", "a", "r"] : ["f", "r"], short, log }; i++; log.push({ s, a }); if (a === "r") { opener = s; break; } if (a === "a") { shover = s; break; } }
+    if (shover >= 0) {
+      for (let s = shover + 1; s < 6; s++) {
+        const a = acts[i]; if (!a) return { seat: s, opts: ["f", "k"], shover, log };
+        i++; log.push({ s, a, shover });
+        if (a === "k") return { end: SEATS[s] + " paie le tapis de " + SEATS[shover] + " : les cartes sont distribuées jusqu'à la river, il n'y a plus de décision à prendre.", log };
+      }
+      return { end: "Tout le monde folde face au tapis de " + SEATS[shover] + ".", log };
+    }
+    if (opener < 0) return { end: "Tout le monde a foldé : la BB gagne les blindes, il n'y a pas de flop.", log };
+    let jammer = -1; const jamOk = depthNow() <= JAM_MAX;
+    for (let s = opener + 1; s < 6; s++) { const a = acts[i]; if (!a) return { seat: s, opts: jamOk ? ["f", "c", "j", "3"] : ["f", "c", "3"], opener, jamOk, log }; i++; log.push({ s, a, opener }); if (a === "c") { caller = s; break; } if (a === "3") { tb = s; break; } if (a === "j") { jammer = s; break; } }
+    if (jammer >= 0) {
+      const a = acts[i]; if (!a) return { seat: opener, opts: ["f", "k"], opener, jammer, log };
+      log.push({ s: opener, a, opener, jammer });
+      return { end: a === "k" ? SEATS[opener] + " paie le tapis de " + SEATS[jammer] + " : les cartes sont distribuées jusqu'à la river, il n'y a plus de décision à prendre." : SEATS[opener] + " folde face au tapis de " + SEATS[jammer] + ".", log };
+    }
+    if (caller < 0 && tb < 0) return { end: "Personne ne suit la relance : pas de flop.", log };
+    if (tb >= 0) {
+      const a = acts[i]; if (!a) return { seat: opener, opts: ["f", "c"], opener, tb, log };
+      log.push({ s: opener, a, opener, tb });
+      if (a !== "c") return { end: SEATS[opener] + " folde face au 3-bet : pas de flop.", log };
+    }
+    const other = tb >= 0 ? tb : caller, inv = tb >= 0 ? tbSize(tb, opener) : openSize(opener);
+    const depth = depthNow();
+    const dead = (opener !== 4 && other !== 4 ? 0.5 : 0) + (opener !== 5 && other !== 5 ? 1 : 0) + ($("ante").checked ? 1 : 0);
+    const seats = POST[opener] < POST[other] ? [opener, other] : [other, opener];
+    const rOf = s => toText(tb >= 0 ? (s === tb ? tbRange(tb, opener) : call3bRange(opener, tb)) : (s === opener ? rfiW(opener) : callRange(caller, opener)));
+    const hp = +$("hpos").value;
+    return { done: true, log, tb: tb >= 0, seats, names: seats.map(s => SEATS[s]), r: seats.map(rOf), pot: Math.round((2 * Math.min(inv, depth) + dead) * 10) / 10, stack: Math.round(Math.max(0, depth - inv) * 10) / 10, heroSide: seats[0] === hp ? 0 : seats[1] === hp ? 1 : null };
+  }
+  const cellOf = (a, b) => { const i = 12 - (a >> 2), j = 12 - (b >> 2); return i === j ? i * 13 + i : (a & 3) === (b & 3) ? i * 13 + j : j * 13 + i; };
+  const ccount = k => { const i = Math.floor(k / 13), j = k % 13; return i === j ? 6 : i < j ? 4 : 12; };
+  function classWeights(txt) {
+    const w = new Float64Array(169);
+    for (const [key, x] of parseRange(txt)) { const k = cellOf(Math.floor(key / 52), key % 52); w[k] += x / ccount(k); }
+    return w;
+  }
+  const toText = w => Array.from(w, (x, k) => x < 0.005 ? null : cname(k) + (x > 0.995 ? "" : ":" + parseFloat(x.toFixed(2)))).filter(Boolean).join(",");
+  const combos = w => w.reduce((s, x, k) => s + x * ccount(k), 0);
+  // fréquence de chaque option pour la main du héros, d'après les charts
+  function preFreq(st) {
+    if (hero.length !== 2) return null;
+    const k = cellOf(Math.max(hero[0], hero[1]), Math.min(hero[0], hero[1])), W = w => w[k];
+    if (st.shover != null) { const c = nash().call[st.shover][st.seat][k]; return { k: c, f: 1 - c, nash: true }; }
+    if (st.jammer != null) { const c = resteal(st.opener, st.jammer).call[k]; return { k: c, f: 1 - c, nash: true }; }
+    if (st.jamOk) {
+      const x = resteal(st.opener, st.seat).jam[k], wc = W(callRange(st.seat, st.opener));
+      // la BB paie souvent pour un petit prix : on montre les deux informations sans les fusionner
+      if (st.seat === 5) return { j: x, c: wc, "3": 0, f: Math.max(0, 1 - Math.max(x, wc)), nash: true, both: true };
+      const c = wc * (1 - x); return { j: x, c, "3": 0, f: Math.max(0, 1 - x - c), nash: true };
+    }
+    if (st.opener == null && st.short) { const a = nash().push[st.seat][k]; return { a, f: 1 - a, r: 0, nash: true }; }
+    if (st.tb != null && st.tb !== false && st.opener != null && st.seat === st.opener) { const o = W(rfiW(st.opener)), c = o > 0 ? Math.min(1, W(call3bRange(st.opener, st.tb)) / o) : 0; return { c, f: 1 - c }; }
+    if (st.opener != null) { let c = W(callRange(st.seat, st.opener)), t = W(tbRange(st.seat, st.opener)); const sum = c + t; if (sum > 1) { c /= sum; t /= sum; } return { c, "3": t, f: Math.max(0, 1 - c - t) }; }
+    const r = W(rfiW(st.seat)); return { r, f: 1 - r };
+  }
+  const actName = (a, s, st) => a === "f" ? "Fold" : a === "c" ? "Call" : a === "a" ? "Tapis" : a === "k" ? "Call du tapis" : a === "j" ? "3-bet à tapis" : a === "r" ? "Relance " + openSize(s) + " bb" : "3-bet " + tbSize(s, st.opener) + " bb";
+  function preDecisions() {
+    const hp = +$("hpos").value, acts = $("pre").value, out = [];
+    if (hero.length !== 2) return out;
+    for (let n = 0; n < acts.length; n++) {
+      const st = preState(acts.slice(0, n)); if (st.seat !== hp) continue;
+      const fr = preFreq(st); if (fr) out.push({ pre: true, nash: !!fr.nash, played: actName(acts[n], hp, st) + " en " + SEATS[hp], f: fr[acts[n]] || 0 });
+    }
+    return out;
+  }
+  let bd = [];
+  const optColor = o => o === "f" ? "var(--a-fold)" : o === "c" || o === "k" ? "var(--a-pass)" : o === "a" || o === "j" ? "var(--a-b4)" : "var(--a-b2)";
+  function drawPre() {
+    const acts = $("pre").value, hp = +$("hpos").value, st = preState(acts); pres = st;
+    $("eff-note").textContent = "Tapis effectif " + depthNow() + " bb (le plus petit des deux). Ante de 1 bb toujours comptée.";
+    // une colonne par décision, dans l'ordre : toutes les options restent visibles, cliquer sur une autre reprend la main à cet endroit
+    let h = "";
+    for (let n = 0; n <= acts.length; n++) {
+      const sx = n < acts.length ? preState(acts.slice(0, n)) : st;
+      if (sx.seat == null) break;
+      const me = sx.seat === hp, fr = me ? preFreq(sx) : null;
+      h += '<div class="pstep' + (n === acts.length ? ' cur' : '') + '"><h3>' + SEATS[sx.seat] + (me ? '<small>toi</small>' : '') + '</h3>' +
+        sx.opts.map(o => '<button type="button" class="popt' + (acts[n] === o ? ' on' : '') + '" data-n="' + n + '" data-a="' + o + '" style="--c:' + optColor(o) + '"><span>' + actName(o, sx.seat, sx) + '</span>' + (fr && !fr.both && fr[o] != null ? '<small>' + Math.round(100 * fr[o]) + ' %</small>' : '') + '</button>').join("") + '</div>';
+    }
+    if (st.done) h += '<div class="pstep pend"><h3>Flop</h3><span class="note">' + st.names.join(" contre ") + '<br>pot ' + st.pot + ' bb</span></div>';
+    else if (st.end) h += '<div class="pstep pend"><h3>Fin de la main</h3><span class="note">pas de flop</span></div>';
+    $("pline").innerHTML = h; $("pline").scrollLeft = 1e6;
+    if (st.done) {
+      names = st.names.slice();
+      $("r0").value = st.r[0]; $("r1").value = st.r[1]; $("pot").value = st.pot; $("stack").value = st.stack;
+      const vs = st.names.map((n, i) => n + (st.heroSide === i ? " (toi)" : "")).join(" contre ");
+      $("ptxt").innerHTML = (st.tb ? "Pot 3-bet : " : "Pot relancé : ") + vs + "<small>Pot au flop " + st.pot + " bb · tapis restant " + st.stack + " bb · les autres joueurs ont foldé" + (st.heroSide == null ? " · tu n'es pas dans le coup : le solveur montre quand même la main entre ces deux joueurs" : "") + "</small>";
+    } else if (st.end) {
+      $("ptxt").innerHTML = st.end + "<small>Pour une autre main, clique sur Recommencer.</small>";
+    } else {
+      const me = st.seat === hp, fr = me ? preFreq(st) : null;
+      let adv = "";
+      if (fr && fr.both) adv = "<small>Ta main " + heroTxt() + " : " + (fr.c > 0.005 ? "call " + Math.round(100 * fr.c) + " % d'après les charts · " : "") + (fr.j > 0.5 ? "3-bet à tapis rentable d'après le modèle tapis ou fold" : "3-bet à tapis non rentable" + (fr.c > 0.005 ? "" : " : fold")) + "</small>";
+      else if (fr) adv = "<small>Ta main " + heroTxt() + (fr.nash ? (st.jamOk ? " (tapis d'après un équilibre tapis ou fold, call d'après les charts) : " : " d'après l'équilibre push/fold : ") : " d'après les charts : ") + st.opts.filter(o => fr[o] > 0.005).sort((x, y) => fr[y] - fr[x]).map(o => actName(o, st.seat, st).toLowerCase() + " " + Math.round(100 * fr[o]) + " %").join(" · ") + (st.tb != null ? " (le 4-bet n'est pas géré)" : "") + (fr.nash && st.shover == null && st.opener == null ? " · à " + PF_MAX + " bb ou moins, le conseil est tapis ou fold" : "") + "</small>";
+      else if (me) adv = "<small>Clique d'abord tes deux cartes pour avoir le conseil.</small>";
+      $("ptxt").innerHTML = (me ? "À toi de parler en " + SEATS[st.seat] + "." : "Qu'a fait " + SEATS[st.seat] + " ?") + adv;
+    }
+    $("st-l0").textContent = "EV " + names[0]; $("st-l1").textContent = "EV " + names[1];
+    updateRanges(); drawBilan();
+    drawPf(st.shover != null ? st.shover + "-" + st.seat : st.seat != null && st.opener == null && st.short ? String(st.seat) : null);
+    checkStale();
+  }
+  // ----- tableau push/fold (tapis courts) -----
+  // le spot affiché à droite n'est valable que pour la saisie qui a servi au calcul
+  const spotKey = () => [$("pre").value, $("depth").value, $("vdepth").value, $("hpos").value, $("hero").value, $("board").value].join("|");
+  let solvedKey = null, staleNow = false;
+  function checkStale() {
+    const st = !!solver && !running && solvedKey !== spotKey();
+    if (st === staleNow) return;
+    staleNow = st; $("stale").hidden = !st; $("nodepanel").hidden = st;
+    if (st) $("work").hidden = true; else render();
+    drawBilan();
+  }
+  function drawPf(view) {
+    const S = depthNow(), show = S <= PF_MAX;
+    $("pfpanel").hidden = !show; if (!show) return;
+    const n = nash(), hp = +$("hpos").value, sel = $("pf-view");
+    const want = view || (sel.dataset.key === S + "|" + $("ante").checked ? sel.value : "") || (hp < 5 ? String(hp) : "4-5");
+    let h = "";
+    for (let p = 0; p < 5; p++) h += '<option value="' + p + '">Tapis de ' + SEATS[p] + ' · ' + pfPct(n.push[p]).toFixed(0) + ' % des mains</option>';
+    for (let p = 0; p < 5; p++) for (let j = p + 1; j < 6; j++) h += '<option value="' + p + '-' + j + '">' + SEATS[j] + ' paie le tapis de ' + SEATS[p] + ' · ' + pfPct(n.call[p][j]).toFixed(0) + ' %</option>';
+    sel.innerHTML = h; sel.value = want; if (!sel.value) sel.value = "0"; sel.dataset.key = S + "|" + $("ante").checked;
+    const parts = sel.value.split("-").map(Number), r = parts.length === 1 ? n.push[parts[0]] : n.call[parts[0]][parts[1]], col = parts.length === 1 ? "var(--a-b3)" : "var(--a-pass)";
+    const myKey = hero.length === 2 ? cellOf(Math.max(hero[0], hero[1]), Math.min(hero[0], hero[1])) : -1;
+    $("pf-grid").innerHTML = Array.from(r, (f, k) => f < 0.03 ? '<div class="cell out' + (k === myKey ? ' me' : '') + '"><span class="lbl">' + cname(k) + '</span></div>'
+      : '<div class="cell' + (k === myKey ? ' me' : '') + '" style="cursor:default" title="' + cname(k) + ' : ' + Math.round(100 * f) + ' %"><span class="fill" style="height:' + Math.min(100, 100 * f).toFixed(0) + '%;background:' + col + '"></span><span class="lbl">' + cname(k) + '</span></div>').join("");
+    $("pf-title").textContent = "Push/fold à " + S + " bb" + ($("ante").checked ? ", avec ante" : ", sans ante");
+  }
+  $("pf-view").addEventListener("change", () => drawPf($("pf-view").value));
+  // on réagit dès l'appui : si un champ de tapis vient d'être modifié, sa validation redessine la ligne et le clic serait perdu
+  let plineT = 0;
+  const pickPre = e => {
+    const b = e.target.closest(".popt"); if (!b) return;
+    if (e.type === "click" && performance.now() - plineT < 600) return;
+    if (e.type === "pointerdown") plineT = performance.now();
+    $("pre").value = $("pre").value.slice(0, +b.dataset.n) + b.dataset.a; drawPre();
+  };
+  $("pline").addEventListener("pointerdown", pickPre); $("pline").addEventListener("click", pickPre);
+  $("p-undo").addEventListener("click", () => { $("pre").value = $("pre").value.slice(0, -1); drawPre(); });
+  $("p-reset").addEventListener("click", () => { $("pre").value = ""; drawPre(); });
+  for (const id of ["hpos", "depth", "vdepth"]) $(id).addEventListener("change", drawPre);
+  function drawHero() {
+    let h = "";
+    for (let i = 0; i < 2; i++) h += i < hero.length ? '<span class="slot on s-' + SUITS[hero[i] & 3] + '">' + RANKS[hero[i] >> 2] + SYM[SUITS[hero[i] & 3]] + '</span>' : '<span class="slot"></span>';
+    $("hslots").innerHTML = h; h = "";
+    for (const su of [3, 2, 1, 0]) for (let r = 12; r >= 0; r--) { const c = r * 4 + su; h += '<button type="button" class="s-' + SUITS[su] + (hero.includes(c) ? ' on' : '') + '" data-c="' + c + '"' + (bd.includes(c) ? ' disabled' : '') + ' aria-label="' + cardStr(c) + '">' + RANKS[r] + '</button>'; }
+    $("hdeck").innerHTML = h; $("hero").value = hero.map(cardStr).join(" ");
+  }
+  $("hdeck").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b || b.disabled) return;
+    const c = +b.dataset.c, i = hero.indexOf(c);
+    if (i >= 0) hero.splice(i, 1); else if (hero.length < 2) hero.push(c); else return;
+    drawHero(); drawBoard(); drawPre();
+  });
+  $("h-clear").addEventListener("click", () => { hero = []; drawHero(); drawBoard(); drawPre(); });
+  const SIZ = { simple: ["33", "66", "66", "50", "2"], std: ["33, 75", "50, 100", "33, 75, 150", "50", "2"], full: ["33, 66, 125", "33, 66, 125", "25, 66, 125, 200", "50, 100", "3"] };
+  function updateRanges() {
+    for (const p of [0, 1]) {
+      $("rn" + p).textContent = names[p] + (p ? " · dernier de parole" : " · premier de parole");
+      try {
+        const w = classWeights($("r" + p).value), c = combos(w);
+        $("mini" + p).innerHTML = Array.from(w, x => '<i' + (x > 0.005 ? ' style="background:rgba(233,237,241,' + (0.25 + 0.75 * x).toFixed(2) + ')"' : '') + '></i>').join("");
+        $("rs" + p).textContent = Math.round(c) + " combos · " + (100 * c / 1326).toFixed(1) + " %";
+      } catch (e) { $("rs" + p).textContent = "Range illisible : " + e.message; }
+    }
+  }
+  function drawBoard() {
+    let h = "";
+    for (let i = 0; i < 5; i++) h += i < bd.length ? '<span class="slot on s-' + SUITS[bd[i] & 3] + '">' + RANKS[bd[i] >> 2] + SYM[SUITS[bd[i] & 3]] + '</span>' : '<span class="slot' + (i >= 3 ? ' opt' : '') + '"></span>';
+    $("slots").innerHTML = h;
+    h = "";
+    for (const su of [3, 2, 1, 0]) for (let r = 12; r >= 0; r--) { const c = r * 4 + su; h += '<button type="button" class="s-' + SUITS[su] + (bd.includes(c) ? ' on' : '') + '" data-c="' + c + '"' + (hero.includes(c) ? ' disabled' : '') + ' aria-label="' + cardStr(c) + '">' + RANKS[r] + '</button>'; }
+    $("deck").innerHTML = h;
+    $("board").value = bd.map(cardStr).join(" ");
+    $("bd-what").textContent = bd.length < 3 ? "encore " + (3 - bd.length) + " carte" + (bd.length < 2 ? "s" : "") + " au moins" : ["départ au flop", "départ au turn", "départ à la river"][bd.length - 3];
+  }
+  function boardChanged() {
+    drawBoard(); drawHero(); checkStale();
+  }
+  $("deck").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b || b.disabled) return;
+    const c = +b.dataset.c, i = bd.indexOf(c);
+    if (i >= 0) bd.splice(i, 1); else if (bd.length < 5) bd.push(c); else return;
+    boardChanged();
+  });
+  $("bd-clear").addEventListener("click", () => { bd = []; boardChanged(); });
+  document.querySelectorAll("[data-rand]").forEach(b => b.addEventListener("click", () => {
+    const d = Array.from({ length: 52 }, (_, i) => i).filter(c => !hero.includes(c));
+    for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[d[i], d[j]] = [d[j], d[i]]; }
+    bd = d.slice(0, +b.dataset.rand); boardChanged();
+  }));
+  // éditeur de range
+  let edP = 0, edW = new Float64Array(169), paint = null;
+  function drawEd() {
+    $("egrid").innerHTML = Array.from(edW, (x, k) => '<div data-k="' + k + '" style="background:' + (x > 0.005 ? 'rgba(233,237,241,' + (0.2 + 0.75 * x).toFixed(2) + ')' : 'var(--cell)') + ';color:' + (x > 0.5 ? 'var(--bg)' : x > 0.005 ? 'var(--ink)' : 'var(--muted)') + '">' + cname(k) + '</div>').join("");
+    const c = combos(edW); $("ed-count").textContent = Math.round(c) + " combos · " + (100 * c / 1326).toFixed(1) + " %";
+  }
+  function openEd(p) {
+    edP = p; $("ed-title").textContent = "Range " + names[p] + (p ? " (dernier de parole)" : " (premier de parole)");
+    try { edW = classWeights($("r" + p).value); } catch (e) { edW = new Float64Array(169); }
+    $("ed-txt").value = ""; drawEd(); $("ov").hidden = false;
+  }
+  const brush = () => +$("ed-w").value / 100;
+  const cellAt = e => { const el = document.elementFromPoint(e.clientX, e.clientY); return el && el.closest ? el.closest("#egrid div") : null; };
+  $("egrid").addEventListener("pointerdown", e => {
+    const c = cellAt(e); if (!c) return; e.preventDefault();
+    const k = +c.dataset.k; paint = Math.abs(edW[k] - brush()) < 0.01 ? 0 : brush(); edW[k] = paint; drawEd();
+  });
+  $("egrid").addEventListener("pointermove", e => {
+    if (paint == null) return; const c = cellAt(e); if (!c) return;
+    const k = +c.dataset.k; if (edW[k] !== paint) { edW[k] = paint; drawEd(); }
+  });
+  window.addEventListener("pointerup", () => { paint = null; });
+  $("ed-w").addEventListener("input", () => { $("ed-wv").textContent = $("ed-w").value + " %"; });
+  $("ed-clear").addEventListener("click", () => { edW = new Float64Array(169); drawEd(); });
+  $("ed-read").addEventListener("click", () => { try { edW = classWeights($("ed-txt").value); drawEd(); } catch (e) { $("ed-count").textContent = e.message; } });
+  $("ed-cancel").addEventListener("click", () => { $("ov").hidden = true; });
+  $("ov").addEventListener("click", e => { if (e.target === $("ov")) $("ov").hidden = true; });
+  $("ed-ok").addEventListener("click", () => { $("r" + edP).value = toText(edW); updateRanges(); $("ov").hidden = true; });
+  document.querySelectorAll(".rng").forEach(b => b.addEventListener("click", () => openEd(+b.dataset.p)));
+  $("r0").addEventListener("change", updateRanges); $("r1").addEventListener("change", updateRanges);
+  function markSizing() { document.querySelectorAll("#sizing .btn").forEach(b => { const s = SIZ[b.dataset.s]; b.classList.toggle("on", s[0] === $("bf").value && s[1] === $("bt").value && s[2] === $("br").value); }); }
+  $("sizing").addEventListener("click", e => {
+    const b = e.target.closest(".btn"); if (!b) return; const s = SIZ[b.dataset.s];
+    $("bf").value = s[0]; $("bt").value = s[1]; $("br").value = s[2]; $("rx").value = s[3]; $("maxr").value = s[4]; markSizing();
+  });
+  for (const id of ["bf", "bt", "br"]) $(id).addEventListener("change", markSizing);
+
+  // ----- navigation dans l'arbre -----
+  $("spot").addEventListener("submit", e => { e.preventDefault(); solve(); });
+  $("crumbs").addEventListener("click", e => { const b = e.target.closest(".crumb"); if (b) goTo(+b.dataset.s, +b.dataset.i); });
+  $("acts").addEventListener("click", e => {
+    const b = e.target.closest(".act"); if (!b || !cur || running) return;
+    replayNote = ""; playAction(+b.dataset.a); render();
+  });
+  $("pickdeck").addEventListener("click", e => { const b = e.target.closest("button"); if (b && !b.disabled) deal(+b.dataset.c); });
+  $("pick-rand").addEventListener("click", () => { const used = boardNow().concat(hero), free = []; for (let c = 0; c < 52; c++) if (!used.includes(c)) free.push(c); deal(free[Math.floor(Math.random() * free.length)]); });
+  $("grid").addEventListener("click", e => {
+    const b = e.target.closest("button.cell"); if (!b) return;
+    const old = $("grid").querySelector(".sel"); if (old) old.classList.remove("sel");
+    selKey = +b.dataset.k; b.classList.add("sel"); detail(selKey);
+  });
+  $("grid").addEventListener("mouseover", e => { const b = e.target.closest("button.cell"); if (b) detail(+b.dataset.k); });
+  $("grid").addEventListener("mouseleave", () => { if (selKey != null) detail(selKey); });
+
+  // ----- import d'une main Winamax -----
+  function importHand() {
+    const msg = t => { $("hh-msg").textContent = t; };
+    if (running) { msg("Attends la fin du calcul en cours, ou arrête-le, avant d'importer une main."); return; }
+    let h; try { h = parseWinamax($("hh").value); } catch (e) { msg(e.message); return; }
+    const N = h.order.length, seatOf = n => 6 - N + h.order.indexOf(n), stackOf = n => h.players.find(p => p.name === n).stack;
+    if (h.order.indexOf(h.hero) < 0) { msg("Ton pseudo (" + h.hero + ") n'est pas assis à cette table dans l'historique."); return; }
+    const r1 = x => Math.round(x * 10) / 10;
+    // joueurs qui ont mis des jetons volontairement avant le flop
+    const inv = [...new Set(h.preflop.filter(a => a.type === "call" || a.type === "raise").map(a => a.name))];
+    const two = inv.length === 2 ? inv : inv.length === 1 && inv[0] !== h.hero ? [inv[0], h.hero] : null;
+    const eff = two ? Math.min(stackOf(two[0]), stackOf(two[1])) : Math.min(stackOf(h.hero), Math.max(...h.order.filter(n => n !== h.hero).map(stackOf)));
+    hero = h.heroCards.slice(); $("hpos").value = String(seatOf(h.hero)); const vill = two ? two.find(n => n !== h.hero) || two[1] : null;
+    $("depth").value = r1((two && two.includes(h.hero) ? stackOf(h.hero) : eff) / h.bb); $("vdepth").value = r1((two && two.includes(h.hero) ? stackOf(vill) : eff) / h.bb);
+    // préflop : rejoué avec les actions que l'outil sait représenter
+    const todo = {}; h.preflop.forEach(a => (todo[a.name] = todo[a.name] || []).push(a));
+    let pre = "f".repeat(6 - N), bad = "";
+    for (let g = 0; g < 14; g++) {
+      const s = preState(pre); if (s.done || s.end) break;
+      const a = (todo[h.order[s.seat - (6 - N)]] || []).shift(); let ch = null;
+      if (!a || a.type === "fold") ch = "f";
+      else if (a.type === "call") ch = s.opts.includes("k") ? "k" : "c";
+      else if (a.type === "raise") ch = s.opener == null && s.shover == null ? (a.allin && s.opts.includes("a") ? "a" : "r") : (a.allin && s.opts.includes("j") ? "j" : "3");
+      if (!ch || !s.opts.includes(ch)) { bad = "Le préflop de cette main sort de ce que l'outil sait rejouer (limp, 4-bet ou tapis non prévu). J'ai rempli tes cartes et ta position : termine le préflop à la main."; break; }
+      pre += ch;
+    }
+    const alive = h.order.filter(n => !h.preflop.some(a => a.name === n && a.type === "fold") && (n === h.bbName || h.preflop.some(a => a.name === n)));
+    if (!bad && h.flop && alive.length > 2) bad = "Cette main se joue à " + alive.length + " joueurs au flop : l'outil ne calcule que les pots à deux joueurs.";
+    $("pre").value = bad ? pre.slice(0, 6 - N) : pre;
+    bd = !bad && h.flop && h.flop.cards.length === 3 ? h.flop.cards.slice() : [];
+    replay = null; replayNote = "";
+    drawHero(); drawBoard(); drawPre();
+    const head = "Main importée : " + h.hero + " en " + SEATS[seatOf(h.hero)] + ", " + r1(eff / h.bb) + " bb effectifs. ";
+    if (bad) { msg(head + bad); return; }
+    if (!pres.done) { msg(head + "La main s'arrête avant le flop : le conseil préflop est dans l'étape 2 et dans le bilan."); return; }
+    if (bd.length !== 3) { msg(head + "Pas de flop dans cet historique."); return; }
+    // pot et tapis exacts à l'arrivée au flop
+    const put = {}; h.order.forEach(n => put[n] = h.posted[n] || 0);
+    h.preflop.forEach(a => { if (a.type === "call") put[a.name] += a.amount; else if (a.type === "raise") put[a.name] = a.to; });
+    const anteEach = h.antes / N, pl = pres.seats.map(sx => h.order[sx - (6 - N)]);
+    $("pot").value = Math.round((h.antes + h.order.reduce((t, n) => t + put[n], 0)) / h.bb * 100) / 100;
+    $("stack").value = Math.round(Math.max(0, Math.min(...pl.map(n => stackOf(n) - anteEach - put[n]))) / h.bb * 100) / 100;
+    // actions après le flop, à rejouer une fois chaque street calculée
+    const list = [];
+    for (const st of ["flop", "turn", "river"]) {
+      if (!h[st]) break;
+      if (st !== "flop") list.push({ type: "card", card: h[st].cards[0] });
+      for (const a of h[st].actions) { const side = pl.indexOf(a.name); if (side < 0) continue; list.push({ type: a.type, side, put: (a.to || 0) / h.bb, allin: a.allin, text: (a.type === "bet" ? "mise de " : a.type === "raise" ? "relance à " : a.type) + (a.to ? r1(a.to / h.bb) + " bb" : "") }); }
+    }
+    replay = list.length ? list : null; importHead = head;
+    msg(head + "Calcul en cours, les actions de la main seront rejouées automatiquement.");
+    solve();
+  }
+  $("hh-go").addEventListener("click", importHand);
+  function start() {
+    try { const m = $("hero").value.replace(/\s/g, ""); hero = m.length === 4 ? [parseCard(m.substr(0, 2)), parseCard(m.substr(2, 2))] : []; } catch (e) { hero = []; }
+    try { bd = parseBoardN($("board").value); } catch (e) { bd = []; }
+    drawHero(); drawBoard(); drawPre(); markSizing(); solve();
+  }
+  try { const bin = atob(ENGINE_B64); wasmBytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) wasmBytes[i] = bin.charCodeAt(i); } catch (e) { wasmBytes = null; }
+  newEngine().then(ex => { if (!ex) wasmBytes = null; }, () => { wasmBytes = null; }).then(start);
+})();
+
+</script>
 </body>
 </html>
