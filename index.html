@@ -40,7 +40,7 @@ button,input,textarea{font:inherit;color:inherit}
 @media (max-width:920px){.cols{grid-template-columns:minmax(0,1fr)}}
 </style>
 <header class="top">
-  <h1>Solveur postflop heads-up<small>Tournoi 6-max, en jetons · version du 16/12 à 16 h 47</small></h1>
+  <h1>Solveur postflop heads-up<small>Tournoi 6-max, en jetons · version du 16/12 à 17 h 12</small></h1>
   <div class="stats" aria-live="polite">
     <div class="stat"><span>Itérations</span><b id="st-iter">0</b></div>
     <div class="stat"><span>Exploitabilité</span><b id="st-expl">…</b></div>
@@ -92,7 +92,7 @@ button,input,textarea{font:inherit;color:inherit}
       <h2 class="ttl" style="margin-bottom:6px">Les mains, option par option</h2>
       <div id="r-lists"></div>
       <p class="note" id="r-src" style="margin-top:10px"></p>
-      <p class="note" style="margin-top:8px">Tournoi 6-max en jetons, ante de 1 bb. Sources : à 75 bb et plus, ranges main par main de Leakproof (a-hanamoto, CC BY 4.0, 6-max 100 bb sans ante) ; en dessous, largeurs de SolvePoker (CC BY 4.0) et ThinkGTO. Les squeezes, surcalls et 4-bets à froid sont des estimations dérivées des ranges à deux joueurs, pas des solutions.</p>
+      <p class="note" style="margin-top:8px">Tournoi 6-max en jetons, ante de 1 bb. Sources : à 75 bb et plus, ranges main par main de Leakproof (a-hanamoto, CC BY 4.0, 6-max 100 bb sans ante) ; en dessous, largeurs de SolvePoker (CC BY 4.0) et ThinkGTO, et fréquences de call de tournoi publiées par Poker Academy (40 bb, ante de 1 bb). Les squeezes, surcalls et 4-bets à froid sont des estimations dérivées des ranges à deux joueurs, pas des solutions.</p>
     </section>
   </div>
 </section>
@@ -1490,6 +1490,11 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     const f20 = ANTE_RFI[20][o] / interp(W_RFI, 20, o), f40 = ANTE_RFI[40][o] / interp(W_RFI, 40, o), t = Math.max(0, Math.min(1, (d - 20) / 20));
     return base * (f20 + (f40 - f20) * t);
   }
+  // Calls en tournoi avec ante de 1 bb à 40 bb. Publiés (Poker Academy, 9 joueurs, chip EV) : BB face à BTN 61,4 %, face à une
+  // ouverture de début de parole 45,1 %, face à SB 52,3 % ; SB face à CO 14,4 %, face à BTN 11,6 % ; BTN face à CO 15,1 %.
+  // Les autres cases sont interpolées entre ces repères.
+  const BB_CALL = [50, 53, 57, 61.4, 52.3], SB_CALL = [12, 13, 14.4, 11.6];
+  const flatDepth = d => d <= 15 ? 0.3 : d <= 20 ? 0.5 : d <= 40 ? 0.5 + 0.5 * (d - 20) / 20 : 1;   // moins de calls quand le tapis rétrécit : le 3-bet à tapis prend le relais
   // [3-bet %, call %] du siège s face à l'ouverture du siège o
   function defPct(s, o) {
     const d = depthNow(), g = (k, c) => interp(W_DEF[k], d, c), mix = (a, b, c) => (g(a, c) + g(b, c)) / 2;
@@ -1497,15 +1502,15 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     if (s === 5) {
       if (o === 3 || o === 4) { tb = g("BBvBTN", 0); cl = g("BBvBTN", 1); } else if (o === 2) { tb = g("BBvCO", 0); cl = g("BBvCO", 1); }
       else if (o === 1) { tb = mix("BBvUTG", "BBvCO", 0); cl = mix("BBvUTG", "BBvCO", 1); } else { tb = g("BBvUTG", 0); cl = g("BBvUTG", 1); }
-      if (anteOn()) { tb *= 1.1; cl *= 1.45; }
-      if (tb + cl > 65) cl = 65 - tb;
+      if (anteOn()) { tb *= 1.1; cl = BB_CALL[o] * (d <= 30 ? 1.08 : d <= 40 ? 1.08 - 0.008 * (d - 30) : d <= 100 ? 1 - 0.1 * (d - 40) / 60 : 0.9); }
+      if (tb + cl > 86) cl = 86 - tb;
     } else if (s === 4) {
       const k = o === 3 ? 1 : o === 2 ? g("BBvCO", 0) / g("BBvBTN", 0) : g("BBvUTG", 0) / g("BBvBTN", 0);
-      tb = g("SBvBTN", 0) * k; cl = Math.max(g("SBvBTN", 1), anteOn() ? 3 : 0);
+      tb = g("SBvBTN", 0) * k; cl = Math.max(g("SBvBTN", 1), anteOn() ? SB_CALL[o] * flatDepth(d) : 0);
     } else {
       if (o === 2) { tb = g("BTNvCO", 0); cl = g("BTNvCO", 1); } else if (s === 3 && o === 1) { tb = mix("BTNvUTG", "BTNvCO", 0); cl = mix("BTNvUTG", "BTNvCO", 1); }
       else if (s === 3) { tb = g("BTNvUTG", 0); cl = g("BTNvUTG", 1); } else { tb = g("COvUTG", 0) * (s === 2 && o === 1 ? 1.1 : s === 1 ? 0.9 : 1); cl = g("COvUTG", 1); }
-      if (anteOn()) cl = Math.max(cl, s === 3 ? 7 : 4);
+      if (anteOn()) cl = Math.max(cl, (s === 3 ? [11, 13, 15.1][o] : s === 2 ? [8, 9][o] : 7) * flatDepth(d));
     }
     return [tb, cl];
   }
@@ -1535,7 +1540,21 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   const RC = {};
   const memo = (key, f) => { const k = key + "|" + depthNow() + "|" + anteOn(); return RC[k] || (RC[k] = f()); };
   const rfiW = o => memo("rfi" + o, () => top(order("rfi", R.rfi.slice(0, 4)), rfiPct(o)));
-  const tbRange = (t, o) => memo("tb" + t + o, () => top(order("tb", [R.tbEarly, R.tbLate, R.bb3bBtn, R.sb3b]), defPct(t, o)[0]));
+  // 3-bet polarisé : une moitié de mains fortes jouées à 100 % dans l'ordre de force, l'autre moitié de bluffs à bloqueurs joués une fois sur deux
+  // (SB : range plus linéaire, 80 % de mains fortes). Les mains moyennes restent ainsi disponibles pour le call.
+  const TB_VALUE = "AA,KK,QQ,AKs,AKo,JJ,AQs,TT,AQo,AJs,KQs,99,ATs,KJs,AJo,KQo,88,KTs,QJs,77,A9s,ATo,KJo,QTs,JTs,66".split(",");
+  const TB_BLUFF = "A5s,A4s,A3s,A2s,K9s,K8s,Q9s,J9s,T9s,KJo,ATo,A9s,K7s,QTs,A8s,KTo,A7s,98s,87s,76s,K6s,QJo,65s,A6s,K5s,54s,A9o,K4s,Q8s,J8s,A5o,T8s,K9o,A8o,QTo,JTo,A4o,K3s,97s,K2s,A7o,Q7s,A3o".split(",");
+  const hk = h => classWeights(h).findIndex(x => x > 0);
+  function tbBuild(t, o, pct) {
+    const w = new Float64Array(169), T = pct * 13.26; let left = T * (t === 4 ? 0.8 : 0.5);
+    for (const h of TB_VALUE) { if (left <= 0) break; const k = hk(h), add = Math.min(1, left / ccount(k)); w[k] = add; left -= add * ccount(k); }
+    left += T - T * (t === 4 ? 0.8 : 0.5);
+    for (const h of TB_BLUFF) { if (left <= 0) break; if (o <= 1 && t < 4 && h[2] === "o") continue;   // face à une ouverture de début de parole, pas de bluff dépareillé
+      const k = hk(h), add = Math.min(0.5 - w[k], left / ccount(k)); if (add > 0) { w[k] += add; left -= add * ccount(k); } }
+    for (const k of order("tb", [R.tbEarly, R.tbLate, R.bb3bBtn, R.sb3b])) { if (left <= 0) break; const add = Math.min(0.5 - w[k], left / ccount(k)); if (add > 0) { w[k] += add; left -= add * ccount(k); } }
+    return w;
+  }
+  const tbRange = (t, o) => memo("tb" + t + o, () => tbBuild(t, o, defPct(t, o)[0]));
   const callRange = (c, o) => memo("cl" + c + o, () => {
     const [tb, cl] = defPct(c, o), t3 = tbRange(c, o);
     // on remplit la range de call dans l'ordre de défense, avec la part de chaque main qui n'est pas déjà 3-betée
@@ -1944,7 +1963,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   function rRanges(st) {
     const d = depthNow(), one = new Float64Array(169).fill(1), W = classWeights, s = st.seat;
     if (d >= 75) { const L = leakFor(st); if (L) return L; }
-    const CALC = "Calculé : équilibre tapis ou fold", SOL = "Largeur tirée de solutions publiées, choix des mains estimé", EST = "Estimation : aucune solution libre pour cette situation à plusieurs joueurs";
+    const CALC = "Calculé : équilibre tapis ou fold", SOL = "Pourcentages calés sur des solutions publiées de tournoi avec ante, choix des mains estimé", EST = "Estimation : aucune solution libre pour cette situation à plusieurs joueurs";
     const prem = W(d <= 25 ? "TT+,AQs+,AKo" : d <= 40 ? "QQ+,AKs,AKo" : "KK+,AKs,QQ:0.5,AKo:0.5");
     if (st.kind === "open") return st.short ? { pres: one, opt: { a: nash().push[s] }, tag: CALC } : { pres: one, opt: { r: rfiW(s) }, tag: SOL };
     if (st.kind === "vsshove") return { pres: one, opt: { k: nash().call[st.shover][s] }, tag: CALC + " (un seul payeur pris en compte)" };
@@ -1954,8 +1973,8 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       // squeeze et surcall : dérivés des ranges à deux joueurs, resserrées pour le squeeze, élargies pour le surcall
       const [tb0, cl0] = defPct(s, st.opener), sqPct = tb0 * (k === 1 ? 0.85 : 0.7);
       const key = "sqj|" + d + "|" + st.opener + "|" + s + "|" + k;
-      const sq = st.jamOk ? (nashCache[key] || (nashCache[key] = pfResteal(d, 1, st.opener, s, rfiW(st.opener), openSize(st.opener), 300, 0.6 * k * openSize(st.opener)))).jam : top(order("tb", [R.tbEarly, R.tbLate, R.bb3bBtn, R.sb3b]), sqPct);
-      const clPct = s === 5 ? Math.min(70 - sqPct, cl0 * 1.15) : s === 4 ? cl0 * 1.5 : cl0 * 1.3;
+      const sq = st.jamOk ? (nashCache[key] || (nashCache[key] = pfResteal(d, 1, st.opener, s, rfiW(st.opener), openSize(st.opener), 300, 0.6 * k * openSize(st.opener)))).jam : tbBuild(s, st.opener, sqPct);
+      const clPct = s === 5 ? Math.min(86 - sqPct, cl0 * 0.87) : cl0;
       const ord = s === 5 ? order("bb", [R.bbCall[0], R.bbCall[2], R.bbCall[3], R.bbCall[4]]) : order(s === 4 ? "sbf" : "flat", s === 4 ? [R.sbCall] : [R.flatEarly, R.flatLate]);
       const cl = new Float64Array(169); let left = Math.max(0, clPct) * 13.26;
       for (const c of ord) { if (left <= 0) break; const free = (1 - sq[c]) * ccount(c); if (free <= 0) continue; const take = Math.min(free, left); cl[c] = take / ccount(c); left -= take; }
@@ -1975,8 +1994,16 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     if (st.kind === "opvs3") {
       const op = rfiW(st.opener);
       if (st.tbJam) return { pres: op, opt: { k: resteal(st.opener, st.tb).call }, tag: CALC };
-      const c3 = call3bRange(st.opener, st.tb), four = prem.map((x, c) => op[c] > 0 ? Math.min(1, x / op[c]) : 0);
-      return { pres: op, opt: { "4": four, c: c3.map((x, c) => op[c] > 0 ? Math.max(0, Math.min(1, x / op[c]) - four[c]) : 0) }, tag: "Approximation : range de call face au 3-bet écrite de mémoire" };
+      // repères publiés (CO face au 3-bet du BTN à 40 bb) : 4-bet avec 19,6 % de sa range, call avec 40,2 %
+      const four = new Float64Array(169), call = new Float64Array(169), ip = st.tb < 4;
+      let all = 0; for (let c = 0; c < 169; c++) all += op[c] * ccount(c);
+      const fill = (list, share, cap, into) => { let left = all * share; for (const h of list) { const c = typeof h === "number" ? h : hk(h); if (left <= 0) break; if (c < 0 || op[c] <= 0) continue; const room = Math.min(cap, 1 - four[c] - call[c]) - (into === four ? four[c] : 0); if (room <= 0) continue; const have = op[c] * ccount(c), take = Math.min(have * room, left); into[c] += take / have; left -= take; } };
+      const f4 = ip ? 0.196 : 0.16;
+      fill("AA,KK,QQ,AKs,AKo,JJ,AQs,TT,AQo".split(","), f4 * 0.75, 1, four);
+      fill("A5s,A4s,KJs,A3s,ATs,KTs,A2s,AJo,KQo".split(","), f4 * 0.25, 0.5, four);
+      // on ne paie pas un 3-bet avec des mains dépareillées faibles : paires, mains assorties, et dépareillées dont les deux cartes valent au moins un dix
+      fill(order("flat", [R.flatEarly, R.flatLate]).filter(k => Math.floor(k / 13) <= k % 13 || Math.floor(k / 13) <= 4), ip ? 0.40 : 0.34, 1, call);
+      return { pres: op, opt: { "4": four, c: call }, tag: "Parts de 4-bet et de call calées sur des fréquences publiées (tournoi 40 bb avec ante), choix des mains estimé" };
     }
     // payeur de l'ouverture face à un squeeze
     const fl = callRange(st.caller, st.opener), keep = W(st.tbJam ? "TT-88,AQs,AJs,KQs,AQo" : "QQ-77,AQs-ATs,KQs,KJs,QJs,JTs,T9s,AQo:0.5");
