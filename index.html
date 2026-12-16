@@ -40,7 +40,7 @@ button,input,textarea{font:inherit;color:inherit}
 @media (max-width:920px){.cols{grid-template-columns:minmax(0,1fr)}}
 </style>
 <header class="top">
-  <h1>Solveur postflop heads-up<small>Tournoi 6-max, en jetons · version du 16/12 à 15 h 22</small></h1>
+  <h1>Solveur postflop heads-up<small>Tournoi 6-max, en jetons · version du 16/12 à 16 h 47</small></h1>
   <div class="stats" aria-live="polite">
     <div class="stat"><span>Itérations</span><b id="st-iter">0</b></div>
     <div class="stat"><span>Exploitabilité</span><b id="st-expl">…</b></div>
@@ -52,7 +52,52 @@ button,input,textarea{font:inherit;color:inherit}
 </header>
 <div class="bar"><i id="prog"></i></div>
 
-<div class="cols">
+<nav class="tabs" aria-label="Outils">
+  <button type="button" class="tab on" data-view="hand">Analyse de main</button>
+  <button type="button" class="tab" data-view="ranges">Ranges préflop</button>
+</nav>
+
+<section id="view-ranges" hidden>
+<style>
+.tabs{display:flex;gap:6px}
+.tab{background:none;border:1px solid var(--line);border-radius:7px;padding:6px 14px;font-size:13px;font-weight:500;color:var(--muted);cursor:pointer}
+.tab:hover{color:var(--ink)}
+.tab.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#view-ranges{display:grid;gap:10px}
+.rctl{display:flex;flex-wrap:wrap;align-items:end;gap:10px 16px;margin-bottom:10px}
+.rctl label{width:130px}
+.rctl .sp{flex:1}
+.rlist{padding:8px 0;border-top:1px solid var(--line)}
+.rlh{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.rlh b{font:500 14px var(--mono)}
+.rlh small{color:var(--muted);font-size:12px;flex:1}
+.rtx{margin:6px 0 0;font-size:11.5px;color:var(--muted);line-height:1.5;max-height:92px;overflow-y:auto;word-break:break-word}
+</style>
+  <div class="panel" style="padding:10px 12px">
+    <div class="rctl">
+      <label>Tapis effectif (bb)<input type="number" id="rdepth" value="40" min="2" max="300" step="1"></label>
+      <div class="chips" id="rchips"><button type="button" class="btn" data-d="10">10</button><button type="button" class="btn" data-d="15">15</button><button type="button" class="btn" data-d="20">20</button><button type="button" class="btn" data-d="25">25</button><button type="button" class="btn" data-d="30">30</button><button type="button" class="btn" data-d="40">40</button><button type="button" class="btn" data-d="60">60</button><button type="button" class="btn" data-d="100">100</button></div>
+      <span class="sp"></span>
+      <span class="chips"><button type="button" class="btn" id="r-undo">Annuler la dernière</button><button type="button" class="btn" id="r-reset">Recommencer</button></span>
+    </div>
+    <div class="pline" id="rline"></div>
+    <p class="ptxt" id="rtxt" style="margin-top:8px"></p>
+  </div>
+  <div class="stagecols" id="r-body">
+    <section class="panel">
+      <div class="pfhead"><h2 class="ttl" id="r-title">Range</h2><div class="legend" id="r-legend"></div></div>
+      <div class="grid" id="rgrid"></div>
+    </section>
+    <section class="panel">
+      <h2 class="ttl" style="margin-bottom:6px">Les mains, option par option</h2>
+      <div id="r-lists"></div>
+      <p class="note" id="r-src" style="margin-top:10px"></p>
+      <p class="note" style="margin-top:8px">Tournoi 6-max en jetons, ante de 1 bb. Sources : à 75 bb et plus, ranges main par main de Leakproof (a-hanamoto, CC BY 4.0, 6-max 100 bb sans ante) ; en dessous, largeurs de SolvePoker (CC BY 4.0) et ThinkGTO. Les squeezes, surcalls et 4-bets à froid sont des estimations dérivées des ranges à deux joueurs, pas des solutions.</p>
+    </section>
+  </div>
+</section>
+
+<div class="cols" id="view-hand">
 
 <style>
 form{display:grid;gap:12px}
@@ -92,7 +137,13 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .ptxt{margin:0;font-size:13px;color:var(--ink)}
 .ptxt small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
 .ttl:not(:first-child){margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
-#hh-box summary{color:var(--ink);font-size:13px;font-weight:500}
+#hh-box summary,#lib-box summary{color:var(--ink);font-size:13px;font-weight:500}
+#lib-list{max-height:260px;overflow-y:auto;gap:4px}
+.librow{display:grid;grid-template-columns:10px minmax(0,1fr);gap:8px;align-items:center;text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;cursor:pointer}
+.librow:hover{border-color:var(--muted)}
+.librow i{width:10px;height:10px;border-radius:50%}
+.librow b{display:block;font-size:12.5px;font-weight:600;color:var(--ink)}
+.librow small{font-size:11.5px;color:var(--muted)}
 .adv{display:grid;gap:10px;margin-top:10px}
 #go{background:var(--ink);color:var(--bg);border:0;border-radius:7px;padding:10px 14px;font-weight:600;cursor:pointer}
 #go:hover{background:#fff}
@@ -107,6 +158,10 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
       <span class="chips"><button type="button" class="btn pri" id="hh-go">Importer et analyser</button></span>
       <p class="note" id="hh-msg">L'outil remplit tes cartes, ta position, le préflop et le flop, puis rejoue les actions de la main et dresse le bilan.</p>
     </div>
+  </details>
+  <details id="lib-box">
+    <summary>Mes mains analysées (<span id="lib-count">0</span>)</summary>
+    <div class="adv" id="lib-list"></div>
   </details>
   <h2 class="ttl">1 · Ma main</h2>
   <div class="lab"><span class="labrow"><span>Clique tes 2 cartes</span><span class="chips"><button type="button" class="btn" id="h-clear">Vider</button></span></span>
@@ -205,7 +260,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .pstep{padding:6px!important;gap:3px!important}
 .pstep h3{font-size:11.5px!important}
 .popt{padding:3px 6px!important;font-size:11.5px!important}
-#grid,#pf-grid{max-width:max(360px,calc(100vh - 290px))}
+#grid,#pf-grid,#rgrid{max-width:max(360px,calc(100vh - 290px))}
 .app{padding-top:10px!important;gap:10px!important}
 .top h1{font-size:16px!important}
 .top h1 small{font-size:11.5px!important}
@@ -394,6 +449,15 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .edrow label{display:flex;align-items:center;gap:10px;flex:1}
 .edrow input[type=range]{flex:1;accent-color:var(--ink)}
 </style>
+<div class="ov" id="lv" hidden>
+  <div class="panel ed" style="width:min(720px,100%)" role="dialog" aria-modal="true" aria-labelledby="lv-title">
+    <div class="edh"><b id="lv-title"></b></div>
+    <div class="verdict" id="lv-head"></div>
+    <p class="note" id="lv-sum" style="font-size:13px"></p>
+    <div id="lv-rows" style="max-height:55vh;overflow-y:auto"></div>
+    <div class="edrow" style="justify-content:space-between"><button type="button" class="btn" id="lv-del">Supprimer cette main</button><span style="display:flex;gap:8px"><button type="button" class="btn" id="lv-close">Fermer</button><button type="button" class="btn pri" id="lv-open">Rouvrir dans le solveur</button></span></div>
+  </div>
+</div>
 <div class="ov" id="ov" hidden>
   <div class="panel ed" role="dialog" aria-modal="true" aria-labelledby="ed-title">
     <div class="edh"><b id="ed-title"></b><span id="ed-count"></span></div>
@@ -804,10 +868,11 @@ function pfSolve(S, ante, iters) {
 // 3-bet à tapis face à une relance : celui de derrière (siège j) pousse ou folde, l'ouvreur (siège o) paie ou folde.
 // openW : poids de chaque classe dans la range d'ouverture ; open : taille de la relance en bb.
 // Renvoie { jam[classe], call[classe] } ; call est la fréquence de call de l'ouvreur avec cette main, sachant qu'il a ouvert.
-function pfResteal(S, ante, o, j, openW, open, iters) {
+function pfResteal(S, ante, o, j, openW, open, iters, extra) {
   pfInit();
   iters = iters || 300;
-  const dead = ante + (o !== 4 && j !== 4 ? 0.5 : 0) + (o !== 5 && j !== 5 ? 1 : 0);
+  // extra : argent mort supplémentaire (mises de payeurs supposés folder face au tapis)
+  const dead = ante + (o !== 4 && j !== 4 ? 0.5 : 0) + (o !== 5 && j !== 5 ? 1 : 0) + (extra || 0);
   const J = new Float64Array(169).fill(0.2), C = new Float64Array(169).fill(0.5), brJ = new Float64Array(169), brC = new Float64Array(169);
   for (let t = 1; t <= iters; t++) {
     for (let g = 0; g < 169; g++) {
@@ -829,6 +894,9 @@ function pfResteal(S, ante, o, j, openW, open, iters) {
 // part des mains jouées (en % des 1326 combos)
 function pfPct(r) { pfInit(); let s = 0; for (let k = 0; k < 169; k++) s += r[k] * PF_N[k]; return 100 * s / 1326; }
 if (typeof module !== "undefined") module.exports = { pfSolve, pfResteal, pfPct, pfInit, PF_SEATS };
+
+// Leakproof preflop ranges 6max-100bb-norake 1.0.0, a-hanamoto, CC BY 4.0 (github.com/a-hanamoto/leakproof-preflop-ranges). Table convertie : p présence, c call, r relance, en douzièmes.
+const LEAK = {"open|UTG":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccccccccccccccccc9000000ccccc00000000ccccc00000000cc00c0000000060000c0000000000000c0000000000000c0000000000000c00000000000006000000000000020000000000000200000000000002"},"open|HJ":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccccccccccccccccccc90000cccccc0000000ccccc00000000cc90c60000000c3000c0000000c00000c0000009000000c0000000000000c0000000000000c000000000000040000000000000200000000000002"},"open|CO":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccccccccccccccccccccc330cccccc9000000cccccc0000000ccc3cc0000000cc000c0000000c00000c000000c000000c00000c0000000c0000900000000c0006000000000a0030000000000203000000000002"},"open|BTN":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"cccccccccccccccccccccccccccccccccccccc6cccccccccc000cccccccc00000cccccccc00000cc6000c900000cc00000c00000cc000000c0000c30000000c000c000000000c00c0000000000c0c00000000000c"},"open|SB":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccccccccccccccccccccccccccccccccccc63ccccccccc3000cccccccc00000cccccccc00000ccc000cc00000cc00000c00000cc000000c0000cc0000000c000c600000000c00c0000000000c0c00000000000a"},"vs|BB|SB":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"00000000c99cc0000ccccccccc000cccccccccc0cc0ccccccc990ccc0ccccc9cc0cccc0ccccccc3cc0cc0cccccc60000cc0ccccccc0000cc0cccccc00000030ccccc000000008ccc3000000000cc000000000000c","r":"cccccccc03300cccc000000000ccc0000000000c00c000000033c000c00000300c0000c0000000900c00c0000006cccc00c0000000000000c0000000000000c00000000000004000900000000000cc00000000000"},"v3|SB|BB":{"p":"ccccccccccccccccccccccccccccccccccccc63ccccccccc3000cccccccc00000cccccccc00000ccc000cc00000cc00000c00000cc000000c0000cc0000000c000c600000000c00c0000000000c0c00000000000a","c":"0000cccccc3cc00c63ccc93000060cccc00000009c0ccc00000036000cc000000c00000c000000900000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000004","r":"cccc000000900cc06900000000c6c0000000000c30c0000000009333c0000000000000c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002"},"vs|SB|BTN":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccccc909630ccccc60000000ccccc90000000c96cc30000000c000c3000000090000c0000000000000c0000000000000c0000000000000c0000000000000c000000000000020000000000000000000000000000"},"vs|BB|BTN":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"00000ccccc9cc0009ccccccccc0c0ccccccc6c93cc0ccccccccccccc0cccc9c00cccc00cccc000cc00c00ccc3003c000000cc900cc000000ccc00000000000ccc0c000000000cccc0000000000cc000000000000c","r":"ccccc00000300ccc3000000000c0c0000000603900c0000000000000c000030000000cc0000000000000c0000009000000c000000000000000000c90000000000000000000000000000000000000c000000000000"},"v3|BTN|BB":{"p":"cccccccccccccccccccccccccccccccccccccc6cccccccccc000cccccccc00000cccccccc00000cc6000c900000cc00000c00000cc000000c0000c30000000c000c000000000c00c0000000000c0c00000000000c","c":"000ccccc033000000cc00000009306c30000000c000c00000000c00000000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000200000000000000","r":"ccc0000000000cccc00300000039c6000000000000c0000000000000c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000800000000000000"},"v3|BTN|SB":{"p":"cccccccccccccccccccccccccccccccccccccc6cccccccccc000cccccccc00000cccccccc00000cc6000c900000cc00000c00000cc000000c0000c30000000c000c000000000c00c0000000000c0c00000000000c","c":"000ccc630630000c03900000000c00000000000c00030000000060000000000000000080000000000000c0000000000000c0000000000000c0000000000000c0000000000000a0000000000000c00000000000000","r":"ccc0006900000cc0c900000000c0cc900000000000c9000000006000c0000000000000400000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000"},"vs|BTN|CO":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"00000666060300003c00000000030c30000000033c2c00000000090000000000000000a0000000000000a0000000000000600000000000002000000000000020000000000000a0000000000000000000000000000","r":"ccccc66603633ccc90cc000000c9c09c0000000960a000000000c000c0000000090000200000000000002000000000000060000000000000a0000000000000a000000000000020000000000000000000000000000"},"vs|SB|CO":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"cccccc6003000ccccc00000000cccc900000000c30c6000000006000c0000000000000c0000000000000c0000000000000c0000000000000000000000000000000000000000000000000000000000000000000000"},"vs|BB|CO":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0006ccccccccc000c9ccc3cccc6c0cccccccccccc309ccccc000ccc90cccc0000cccc00ccc00009000006ccc000c000000ccc00090000000ccc00300000000ccc00000000000cc000000000000c0000000000000c","r":"ccc6000000000ccc030009000060c0000000000009c3000000000003c0000000000006c00000003000006000000000000000000000000000000006000000000000600000000000030000000000003000000000000"},"v3|CO|BB":{"p":"ccccccccccccccccccccccc330cccccc9000000cccccc0000000ccc3cc0000000cc000c0000000c00000c000000c000000c00000c0000000c0000900000000c0006000000000a0030000000000203000000000002","c":"00cccc30030000099000000000900c00000000060080000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000000000000000000000000000000000000000000000000","r":"cc00000000000cc33c9000000030c00000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|CO|SB":{"p":"ccccccccccccccccccccccc330cccccc9000000cccccc0000000ccc3cc0000000cc000c0000000c00000c000000c000000c00000c0000000c0000900000000c0006000000000a0030000000000203000000000002","c":"00cc93000000000900000000003900000000000c000000000000000020000000000000c0000000000000c0000000000000c0000000000000c0000000000000c000000000000000000000000000000000000000000","r":"cc00360006330cc3630000000090c0000000000000c0000000000000a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|CO|BTN":{"p":"ccccccccccccccccccccccc330cccccc9000000cccccc0000000ccc3cc0000000cc000c0000000c00000c000000c000000c00000c0000000c0000900000000c0006000000000a0030000000000203000000000002","c":"000ccc0cc633000360c0000000090cc00000000c000c000000000000ac000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000a","r":"ccc000c000000cc96c00000000c3c0000000000030c000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"vs|CO|HJ":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccc33000000ccccc60000000cccc000000000c00c0000000009000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000000000000000000000000000000000000000000000000"},"vs|BTN|HJ":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000303000000ccc0000000034cc0000000003c0c0000000009006c000000000000c0000000000000c0000000000000c00000000000000000000000000080000000000000c0000000000000000000000000000","r":"ccccccc606630ccc0003330000c980030000000c60c000000000c00060000000000000000000000000000000000000000000000000000000c00000000000004000000000000000000000000000000000000000000"},"vs|SB|HJ":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccc00006300ccccc00000000cccc300000000c30c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000000000000000000000000000000000000000000000000"},"vs|BB|HJ":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"000cccccc3ccc003cccc9ccc9c6c0cc0cccccc6ccc0ccccccccccccc0ccccccccccccc0cccccccc600cccccccccc3000ccccccccc000000ccccccc0000000cccccc000000000cccc0000000000cc000000000000c","r":"ccc0000009000cc9000030003060c00c0000006000c0000000000000c0000000000000c0000000060000000000009000000000000000000000000000000000000000000000000000000000000000c000000000000"},"v3|HJ|BB":{"p":"ccccccccccccccccccccc90000cccccc0000000ccccc00000000cc90c60000000c3000c0000000c00000c0000009000000c0000000000000c0000000000000c000000000000040000000000000200000000000002","c":"00cccc960000000c03000000003020000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000008000000000000000000000000000000000000000000","r":"cc00000003300cc0c90000000090a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|HJ|SB":{"p":"ccccccccccccccccccccc90000cccccc0000000ccccc00000000cc90c60000000c3000c0000000c00000c0000009000000c0000000000000c0000000000000c000000000000040000000000000200000000000002","c":"00cc30000000000000000000000600000000000000a000000000000060000000000000c0000000000000c0000000000000c0000000000000c00000000000000000000000000000000000000000000000000000000","r":"cc009c0000000ccccc00000000c0c00000000000002000000000000060000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|HJ|BTN":{"p":"ccccccccccccccccccccc90000cccccc0000000ccccc00000000cc90c60000000c3000c0000000c00000c0000009000000c0000000000000c0000000000000c000000000000040000000000000200000000000002","c":"000cc3000000000c0000000000060cc00000000c000c000000000000cc000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c","r":"ccc009c000000cc0ccc3000000c6c0000000000000c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|HJ|CO":{"p":"ccccccccccccccccccccc90000cccccc0000000ccccc00000000cc90c60000000c3000c0000000c00000c0000009000000c0000000000000c0000000000000c000000000000040000000000000200000000000002","c":"003ccc000000000c3000000000090cc00000000c000c0000000000000c000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000000","r":"cc90000003000cc09c30000000c3c0000000000000c0000000000000c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"vs|HJ|UTG":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccc00003000ccccc30000000ccc0000000000c00c0000000000000c0000000000000c0000000000000c0000000000000a0000000000000000000000000000000000000000000000000000000000000000000000"},"vs|CO|UTG":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccc00000000ccccc00000000ccc0000000000c00c0000000000000c0000000000000c0000000000000c0000000000000a0000000000000200000000000000000000000000000000000000000000000000000000"},"vs|BTN|UTG":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0003360000000000c000000000062c9000000000600c0000000066000c000000000000c00000000000006000000000000080000000000000c0000000000000c0000000000000c0000000000000000000000000000","r":"ccc996c309630ccc0cc6660000c6a0300000000c00c0000000003000c0000000000000000000000000006000000000000040000000000000000000000000000000000000000000000000000000000000000000000"},"vs|SB|UTG":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"cccc333000000cccc300000000cccc000000000330c0000000000000c0000000000000c0000000000000c000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"vs|BB|UTG":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"000cccccccccc00c9009c99c63cc0ccccccccccccc0ccccccccccccc8cccccccccccccacccccccc000cccccccccc0000ccccccccc0000000cccccc00000000ccccc000000000cccc0000000000cc300000000000c","r":"ccc0000000000cc03cc303306900c0000000000000c000000000000040000000000000200000000600000000000030000000000000000000000000000000000000000000000000000000000000009000000000000"},"v3|UTG|BB":{"p":"ccccccccccccccccccc9000000ccccc00000000ccccc00000000cc00c0000000060000c0000000000000c0000000000000c0000000000000c00000000000006000000000000020000000000000200000000000002","c":"00ccc6000300000c600000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000000000000000000000000000000000000000000000000","r":"cc00003300300cc0600000000060000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|UTG|SB":{"p":"ccccccccccccccccccc9000000ccccc00000000ccccc00000000cc00c0000000060000c0000000000000c0000000000000c0000000000000c00000000000006000000000000020000000000000200000000000002","c":"00c030000000000c00000000000060000000000000a0000000000000a0000000000000c0000000000000c0000000000000c0000000000000000000000000000000000000000000000000000000000000000000000","r":"cc0c900003300cc00000000000c0600000000000002000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|UTG|BTN":{"p":"ccccccccccccccccccc9000000ccccc00000000ccccc00000000cc00c0000000060000c0000000000000c0000000000000c0000000000000c00000000000006000000000000020000000000000200000000000002","c":"00cccc600000000c00000000003c0c000000000c000c000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c","r":"cc00000000000cc0cc9000000090c0000000000000c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|UTG|CO":{"p":"ccccccccccccccccccc9000000ccccc00000000ccccc00000000cc00c0000000060000c0000000000000c0000000000000c0000000000000c00000000000006000000000000020000000000000200000000000002","c":"00ccc0000000000c6000000000900c0000000000000c00000000000020000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000000","r":"cc00000000000cc06c0000000030c0000000000000c0000000000000a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|UTG|HJ":{"p":"ccccccccccccccccccc9000000ccccc00000000ccccc00000000cc00c0000000060000c0000000000000c0000000000000c0000000000000c00000000000006000000000000020000000000000200000000000002","c":"00ccc0000000000c9000000000c0030000000000000c000000000000a0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000000","r":"cc00000003000cc03c0000000000c0000000000000c000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"}};
 
 </script>
 <script>
@@ -1137,7 +1205,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       decisions.push({ stage: stages.length, len: path.length, unsure: path.some(x => x.rare), street: cur.street, played: a.label,
         mix: cur.nd.actions.map((x, k) => ({ label: x.label, f: cur.v.strat[k * cur.np + heroIdx], col: color(cur.nd, k) })), f: cur.v.strat[ai * cur.np + heroIdx], evPlayed: evs[ai], evBest: evs[bi], best: cur.nd.actions[bi].label, pot: cur.pot });
     }
-    path.push({ v: ai, p: cur.p, pot: cur.pot, rare: cur.pct[ai] < 2, label: who(cur.p) + " " + a.label, who: who(cur.p), me: cur.me, opts: cur.nd.actions.map((x, k) => ({ label: x.label, pct: cur.pct[k], col: color(cur.nd, k) })) });
+    path.push({ v: ai, p: cur.p, pot: cur.pot, kind: a.kind, put: a.put || 0, allin: !!a.allin, rare: cur.pct[ai] < 2, label: who(cur.p) + " " + a.label, who: who(cur.p), me: cur.me, opts: cur.nd.actions.map((x, k) => ({ label: x.label, pct: cur.pct[k], col: color(cur.nd, k) })) });
   }
   // rejoue automatiquement les actions d'une main importée, tant qu'elles existent dans l'arbre
   function replayStep() {
@@ -1252,7 +1320,8 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   const mixBar = mix => '<span class="sbar sq-bar">' + mix.filter(m => m.f >= 0.005).map(m => '<i style="flex:' + m.f.toFixed(4) + ';background:' + m.col + '" title="' + m.label + ' : ' + (100 * m.f).toFixed(0) + ' %">' + (m.f >= 0.22 ? Math.round(100 * m.f) + "%" : "") + '</i>').join("") + '</span>';
   // séquence illustrée de la main : street par street, chaque action dans l'ordre, avec un avis sur les tiennes
   function drawBilan() {
-    const pre = preDecisions(), live = !staleNow && solver && solvedKey != null, hp = +$("hpos").value;
+    // la séquence après le flop n'est affichée que si le calcul correspond bien à la saisie actuelle
+    const pre = preDecisions(), live = !staleNow && solver && solvedKey != null && solvedKey === spotKey(), hp = +$("hpos").value;
     const log = pres ? pres.log : [];
     $("bilan").hidden = !log.length; if ($("bilan").hidden) return;
     let lost = 0, worst = null, nDec = 0, nUnsure = 0, offChart = false, pi = 0;
@@ -1298,8 +1367,56 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       if (nUnsure) text += " " + nUnsure + " décision" + (nUnsure > 1 ? "s n'ont" : " n'a") + " pas pu être évaluée" + (nUnsure > 1 ? "s" : "") + " : ton adversaire ou toi avez joué une action que le solveur ne choisit presque jamais, souvent une taille de mise qu'il n'utilise pas.";
     }
     $("bilan-head").innerHTML = '<i style="background:' + color + '"></i><b>' + verdict + '</b>';
+    if (over && hero.length === 2 && (live ? handOver : log.some(x => x.s === hp && "akj".includes(x.a)))) saveHand(verdict, color, text, h, live);
     $("bilan-sum").textContent = text + (over ? " Vert : conforme. Orange : écart léger. Rouge : plus de 3 % du pot perdu." : "");
   }
+  // ----- mains analysées, gardées dans ce navigateur -----
+  const LIB_KEY = "solveur-mains-v1";
+  let lib = [], lastSig = "";
+  try { lib = JSON.parse(localStorage.getItem(LIB_KEY) || "[]"); if (!Array.isArray(lib)) lib = []; } catch (e) { lib = []; }
+  const txtCards = cs => cs.map(c => RANKS[c >> 2] + SYM[SUITS[c & 3]]).join("");
+  function saveHand(verdict, color, text, html, live) {
+    const all = live ? stages.map(st => ({ path: st.path, board: st.rootBoard })).concat([{ path, board: rootBoard }]) : [];
+    const board = all.length ? all[all.length - 1].board : [];
+    const replayList = [];
+    all.forEach((sg, i) => { if (i) replayList.push({ type: "card", card: sg.board[sg.board.length - 1] }); sg.path.forEach(x => replayList.push({ type: x.kind, side: x.p, put: x.put, allin: x.allin, text: x.label })); });
+    const sig = [$("hero").value, $("hpos").value, $("pre").value, board.join(","), replayList.map(x => x.type + (x.card != null ? x.card : x.put)).join(";")].join("|");
+    if (sig === lastSig) return; lastSig = sig;
+    const entry = { sig, date: Date.now(), verdict, color, text, html,
+      title: txtCards(hero) + " · " + SEATS[+$("hpos").value] + (pres && pres.names ? " · " + pres.names.join(" contre ") : "") + (board.length ? " · " + txtCards(board) : " · préflop"),
+      spot: { hero: $("hero").value, hpos: $("hpos").value, depth: $("depth").value, vdepth: $("vdepth").value, pre: $("pre").value, flop: board.slice(0, 3), pot: $("pot").value, stack: $("stack").value, replay: replayList } };
+    lib = lib.filter(e => e.sig !== sig); lib.unshift(entry); if (lib.length > 200) lib.length = 200;
+    try { localStorage.setItem(LIB_KEY, JSON.stringify(lib)); } catch (e) {}
+    drawLib();
+  }
+  function drawLib() {
+    $("lib-count").textContent = lib.length;
+    const d2 = x => String(x).padStart(2, "0");
+    $("lib-list").innerHTML = lib.length ? lib.map((e, i) => { const d = new Date(e.date); return '<button type="button" class="librow" data-i="' + i + '"><i style="background:' + e.color + '"></i><span><b>' + e.title + '</b><small>' + d2(d.getDate()) + '/' + d2(d.getMonth() + 1) + ' à ' + d2(d.getHours()) + ' h ' + d2(d.getMinutes()) + ' · ' + e.verdict + '</small></span></button>'; }).join("")
+      : '<p class="note">Aucune main pour l\'instant. Chaque main menée jusqu\'au bout est gardée ici automatiquement.</p>';
+  }
+  let lvIdx = -1;
+  $("lib-list").addEventListener("click", e => {
+    const b = e.target.closest(".librow"); if (!b) return;
+    lvIdx = +b.dataset.i; const x = lib[lvIdx];
+    $("lv-title").textContent = x.title; $("lv-head").innerHTML = '<i style="background:' + x.color + '"></i><b>' + x.verdict + '</b>'; $("lv-sum").textContent = x.text; $("lv-rows").innerHTML = x.html;
+    $("lv").hidden = false;
+  });
+  $("lv-close").addEventListener("click", () => { $("lv").hidden = true; });
+  $("lv").addEventListener("click", e => { if (e.target === $("lv")) $("lv").hidden = true; });
+  $("lv-del").addEventListener("click", () => { if (lvIdx < 0) return; lib.splice(lvIdx, 1); lastSig = ""; try { localStorage.setItem(LIB_KEY, JSON.stringify(lib)); } catch (e) {} drawLib(); $("lv").hidden = true; });
+  // rouvre la main dans le solveur : la saisie est restaurée, les streets sont recalculées et les actions rejouées
+  $("lv-open").addEventListener("click", () => {
+    if (lvIdx < 0) return; if (running) { stopFlag = true; replay = null; }
+    const sp = lib[lvIdx].spot; $("lv").hidden = true;
+    setTimeout(() => {
+      $("hero").value = sp.hero; $("hpos").value = sp.hpos; $("depth").value = sp.depth; $("vdepth").value = sp.vdepth; $("pre").value = sp.pre;
+      try { const m = sp.hero.replace(/\s/g, ""); hero = [parseCard(m.substr(0, 2)), parseCard(m.substr(2, 2))]; } catch (e) { hero = []; }
+      bd = (sp.flop || []).slice(); replay = null; replayNote = "";
+      drawHero(); drawBoard(); drawPre();
+      if (pres && pres.done && bd.length === 3) { $("pot").value = sp.pot; $("stack").value = sp.stack; replay = sp.replay && sp.replay.length ? sp.replay.map(x => Object.assign({}, x)) : null; solve(); }
+    }, running ? 200 : 0);
+  });
   function detail(k) {
     if (!cur || k == null || !cur.cells[k] || !cur.cells[k].cnt) return;
     const { v, nd, cells, p, np } = cur, c = cells[k];
@@ -1431,7 +1548,8 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   const PF_MAX = 15;   // en dessous de cette profondeur, le préflop se joue en tapis ou fold
   const JAM_MAX = 25;  // jusqu'à cette profondeur, le 3-bet à tapis est proposé face à une relance
   // tapis effectif : le plus petit des deux, seul compte ce que les deux joueurs peuvent perdre
-  const depthNow = () => { const a = parseFloat($("depth").value) || 40, b = parseFloat($("vdepth").value) || a; return Math.min(a, b); };
+  let depthOverride = null;   // l'onglet « Ranges » fixe sa propre profondeur le temps d'un calcul
+  const depthNow = () => { if (depthOverride != null) return depthOverride; const a = parseFloat($("depth").value) || 40, b = parseFloat($("vdepth").value) || a; return Math.min(a, b); };
   const openSize = o => o === 4 ? 3 : depthNow() <= 25 ? 2 : 2.2;
   const tbSize = (t, o) => Math.round(openSize(o) * (t >= 4 ? (o === 4 ? 3 : 4) : 3) * 10) / 10;
   const nashCache = {};
@@ -1500,7 +1618,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     if (st.opener != null) { let c = W(callRange(st.seat, st.opener)), t = W(tbRange(st.seat, st.opener)); const sum = c + t; if (sum > 1) { c /= sum; t /= sum; } return { c, "3": t, f: Math.max(0, 1 - c - t) }; }
     const r = W(rfiW(st.seat)); return { r, f: 1 - r };
   }
-  const actName = (a, s, st) => a === "f" ? "Fold" : a === "c" ? "Call" : a === "a" ? "Tapis" : a === "k" ? "Call du tapis" : a === "j" ? "3-bet à tapis" : a === "r" ? "Relance " + openSize(s) + " bb" : "3-bet " + tbSize(s, st.opener) + " bb";
+  const actName = (a, s, st) => a === "f" ? "Fold" : a === "c" ? "Call" : a === "a" ? "Tapis" : a === "k" ? "Call du tapis" : a === "j" ? "3-bet à tapis" : a === "4" ? "4-bet ou tapis" : a === "r" ? "Relance " + openSize(s) + " bb" : "3-bet " + tbSize(s, st.opener) + " bb";
   function preDecisions() {
     const hp = +$("hpos").value, acts = $("pre").value, out = [];
     if (hero.length !== 2) return out;
@@ -1785,10 +1903,158 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     solve();
   }
   $("hh-go").addEventListener("click", importHand);
+  // ===== Onglet « Ranges préflop » : explorateur siège par siège, pots à plusieurs joueurs compris =====
+  let racts = "";
+  function rState(acts, depth) {
+    const short = depth <= PF_MAX, jamOk = depth <= JAM_MAX, log = []; let i = 0, opener = -1, shover = -1;
+    const ask = (seat, opts, ctx) => Object.assign({ seat, opts, log }, ctx);
+    for (let s = 0; s < 5; s++) { const a = acts[i]; if (!a) return ask(s, short ? ["f", "a", "r"] : ["f", "r"], { kind: "open", short }); i++; log.push({ s, a, kind: "open" }); if (a === "r") { opener = s; break; } if (a === "a") { shover = s; break; } }
+    if (opener < 0 && shover < 0) return { end: "Tout le monde folde : la BB gagne les blindes.", log };
+    if (shover >= 0) {
+      for (let s = shover + 1; s < 6; s++) { const a = acts[i]; if (!a) return ask(s, ["f", "k"], { kind: "vsshove", shover }); i++; log.push({ s, a, kind: "vsshove", shover }); }
+      return { end: "Fin du préflop.", log };
+    }
+    const callers = []; let tb = -1, tbJam = false;
+    for (let s = opener + 1; s < 6; s++) {
+      const ctx = { kind: "vsopen", opener, callers: callers.slice(), jamOk }, a = acts[i];
+      if (!a) return ask(s, jamOk ? ["f", "c", "j", "3"] : ["f", "c", "3"], ctx);
+      i++; log.push(Object.assign({ s, a }, ctx));
+      if (a === "c") callers.push(s); if (a === "3" || a === "j") { tb = s; tbJam = a === "j"; break; }
+    }
+    if (tb < 0) return { end: callers.length ? "Fin du préflop : flop à " + (callers.length + 1) + " joueurs." : "Personne ne suit : l'ouvreur gagne les blindes.", log };
+    for (let s = tb + 1; s < 6; s++) { const ctx = { kind: "cold", opener, tb, tbJam }, a = acts[i]; if (!a) return ask(s, tbJam ? ["f", "k"] : ["f", "4"], ctx); i++; log.push(Object.assign({ s, a }, ctx)); }
+    { const ctx = { kind: "opvs3", opener, tb, tbJam }, a = acts[i]; if (!a) return ask(opener, tbJam ? ["f", "k"] : ["f", "c", "4"], ctx); i++; log.push(Object.assign({ s: opener, a }, ctx)); }
+    for (const c of callers) { const ctx = { kind: "callvs3", opener, tb, tbJam, caller: c }, a = acts[i]; if (!a) return ask(c, tbJam ? ["f", "k"] : ["f", "c"], ctx); i++; log.push(Object.assign({ s: c, a }, ctx)); }
+    return { end: "Fin du préflop.", log };
+  }
+  // ranges du siège qui doit parler : { pres: présence de chaque main, opt: part jouée par option, tag: fiabilité }
+  // à 75 bb et plus : solution main par main publiée (Leakproof, 100 bb sans ante) quand la ligne y figure
+  const leakArr = t => Float64Array.from(t, ch => parseInt(ch, 13) / 12);
+  function leakFor(st) {
+    const s = st.seat, clean = !st.log.some(e => (e.kind === "cold" && e.a !== "f") || (e.kind === "vsopen" && e.a === "c"));
+    const key = st.kind === "open" && !st.short ? "open|" + SEATS[s]
+      : st.kind === "vsopen" && !st.callers.length ? "vs|" + SEATS[s] + "|" + SEATS[st.opener]
+      : st.kind === "opvs3" && !st.tbJam && clean ? "v3|" + SEATS[s] + "|" + SEATS[st.tb] : null;
+    const n = key && typeof LEAK !== "undefined" && LEAK[key]; if (!n) return null;
+    const tag = "Solution main par main à 100 bb (Leakproof, CC BY 4.0), calculée sans ante, fréquences arrondies : avec l'ante de 1 bb, joue un peu plus large. Tailles de la solution : ouverture 2 à 3 bb, 3-bet 3 fois en position";
+    if (st.kind === "open") return { pres: leakArr(n.p), opt: { r: leakArr(n.r) }, tag };
+    if (st.kind === "vsopen") return { pres: leakArr(n.p), opt: { "3": leakArr(n.r), c: leakArr(n.c) }, tag };
+    return { pres: leakArr(n.p), opt: { "4": leakArr(n.r), c: leakArr(n.c) }, tag };
+  }
+  function rRanges(st) {
+    const d = depthNow(), one = new Float64Array(169).fill(1), W = classWeights, s = st.seat;
+    if (d >= 75) { const L = leakFor(st); if (L) return L; }
+    const CALC = "Calculé : équilibre tapis ou fold", SOL = "Largeur tirée de solutions publiées, choix des mains estimé", EST = "Estimation : aucune solution libre pour cette situation à plusieurs joueurs";
+    const prem = W(d <= 25 ? "TT+,AQs+,AKo" : d <= 40 ? "QQ+,AKs,AKo" : "KK+,AKs,QQ:0.5,AKo:0.5");
+    if (st.kind === "open") return st.short ? { pres: one, opt: { a: nash().push[s] }, tag: CALC } : { pres: one, opt: { r: rfiW(s) }, tag: SOL };
+    if (st.kind === "vsshove") return { pres: one, opt: { k: nash().call[st.shover][s] }, tag: CALC + " (un seul payeur pris en compte)" };
+    if (st.kind === "vsopen") {
+      const k = st.callers.length;
+      if (!k) { const r = preRanges({ seat: s, opener: st.opener, jamOk: st.jamOk }); return { pres: one, opt: r.opt, tag: st.jamOk ? "Tapis calculé (tapis ou fold), call d'après des solutions publiées" : SOL }; }
+      // squeeze et surcall : dérivés des ranges à deux joueurs, resserrées pour le squeeze, élargies pour le surcall
+      const [tb0, cl0] = defPct(s, st.opener), sqPct = tb0 * (k === 1 ? 0.85 : 0.7);
+      const key = "sqj|" + d + "|" + st.opener + "|" + s + "|" + k;
+      const sq = st.jamOk ? (nashCache[key] || (nashCache[key] = pfResteal(d, 1, st.opener, s, rfiW(st.opener), openSize(st.opener), 300, 0.6 * k * openSize(st.opener)))).jam : top(order("tb", [R.tbEarly, R.tbLate, R.bb3bBtn, R.sb3b]), sqPct);
+      const clPct = s === 5 ? Math.min(70 - sqPct, cl0 * 1.15) : s === 4 ? cl0 * 1.5 : cl0 * 1.3;
+      const ord = s === 5 ? order("bb", [R.bbCall[0], R.bbCall[2], R.bbCall[3], R.bbCall[4]]) : order(s === 4 ? "sbf" : "flat", s === 4 ? [R.sbCall] : [R.flatEarly, R.flatLate]);
+      const cl = new Float64Array(169); let left = Math.max(0, clPct) * 13.26;
+      for (const c of ord) { if (left <= 0) break; const free = (1 - sq[c]) * ccount(c); if (free <= 0) continue; const take = Math.min(free, left); cl[c] = take / ccount(c); left -= take; }
+      return { pres: one, opt: st.jamOk ? { j: sq, c: cl } : { "3": sq, c: cl }, tag: EST + (st.jamOk ? " (le tapis est calculé contre l'ouvreur seul, l'argent des payeurs comptant pour 60 %)" : "") };
+    }
+    if (st.kind === "cold") {
+      if (st.tbJam) return { pres: one, opt: { k: prem }, tag: EST };
+      // jusqu'à 50 bb, 4-bet = jouer son tapis : on calcule le tapis d'équilibre contre la range de 3-bet (l'ouvreur est supposé folder)
+      if (d <= 50) {
+        const key = "c4|" + d + "|" + st.opener + "|" + st.tb + "|" + s;
+        const r4 = nashCache[key] || (nashCache[key] = pfResteal(d, 1, st.tb, s, tbRange(st.tb, st.opener), tbSize(st.tb, st.opener), 300, openSize(st.opener)));
+        return { pres: one, opt: { "4": r4.jam }, tag: "Tapis calculé contre la range de 3-bet seule (l'ouvreur est supposé folder) ; la range de 3-bet elle-même est estimée" };
+      }
+      const deep = W("KK+,AKs,QQ:0.5,AKo:0.5,A5s:0.5,A4s:0.25");
+      return { pres: one, opt: { "4": deep }, tag: EST + " ; range écrite à la main, avec quelques bluffs à bloqueurs" };
+    }
+    if (st.kind === "opvs3") {
+      const op = rfiW(st.opener);
+      if (st.tbJam) return { pres: op, opt: { k: resteal(st.opener, st.tb).call }, tag: CALC };
+      const c3 = call3bRange(st.opener, st.tb), four = prem.map((x, c) => op[c] > 0 ? Math.min(1, x / op[c]) : 0);
+      return { pres: op, opt: { "4": four, c: c3.map((x, c) => op[c] > 0 ? Math.max(0, Math.min(1, x / op[c]) - four[c]) : 0) }, tag: "Approximation : range de call face au 3-bet écrite de mémoire" };
+    }
+    // payeur de l'ouverture face à un squeeze
+    const fl = callRange(st.caller, st.opener), keep = W(st.tbJam ? "TT-88,AQs,AJs,KQs,AQo" : "QQ-77,AQs-ATs,KQs,KJs,QJs,JTs,T9s,AQo:0.5");
+    const o = keep.map((x, c) => fl[c] > 0 ? Math.min(1, x / fl[c]) * (x > 0 ? 1 : 0) : 0);
+    return { pres: fl, opt: st.tbJam ? { k: o } : { c: o }, tag: EST };
+  }
+  // libellés propres aux pots à plusieurs joueurs
+  const rName = (o, seat, st) => {
+    const k = st.kind === "vsopen" && st.callers ? st.callers.length : 0;
+    if (k && o === "3") return "Squeeze " + Math.round((tbSize(seat, st.opener) + k * openSize(st.opener)) * 10) / 10 + " bb";
+    if (k && o === "j") return "Squeeze à tapis";
+    if (k && o === "c") return "Surcall";
+    return actName(o, seat, st);
+  };
+  function drawRanges() {
+    const depth = Math.max(2, parseFloat($("rdepth").value) || 40);
+    depthOverride = depth;
+    try {
+      const st = rState(racts, depth);
+      document.querySelectorAll("#rchips .btn").forEach(b => b.classList.toggle("on", +b.dataset.d === depth));
+      let h = "";
+      for (let n = 0; n <= racts.length; n++) {
+        const sx = n < racts.length ? rState(racts.slice(0, n), depth) : st; if (sx.seat == null) break;
+        h += '<div class="pstep' + (n === racts.length ? ' cur' : '') + '"><h3>' + SEATS[sx.seat] + '</h3>' + sx.opts.map(o => '<button type="button" class="popt' + (racts[n] === o ? ' on' : '') + '" data-n="' + n + '" data-a="' + o + '" style="--c:' + optColor(o) + '"><span>' + rName(o, sx.seat, sx) + '</span></button>').join("") + '</div>';
+      }
+      if (st.end) h += '<div class="pstep pend"><h3>Fin</h3><span class="note">' + st.end + '</span></div>';
+      $("rline").innerHTML = h; $("rline").scrollLeft = 1e6;
+      $("r-body").hidden = !!st.end;
+      $("rtxt").textContent = st.end ? st.end + " Clique une autre option dans une colonne pour explorer une autre ligne, ou Recommencer." : "À " + SEATS[st.seat] + " de parler : sa range est affichée ci-dessous. Clique son action pour passer au joueur suivant.";
+      if (st.end) return;
+      const r = rRanges(st), keys = Object.keys(r.opt), tot = {}; let all = 0;
+      for (let k = 0; k < 169; k++) { const w = r.pres[k] * ccount(k); all += w; for (const o of keys) tot[o] = (tot[o] || 0) + w * r.opt[o][k]; }
+      $("rgrid").innerHTML = Array.from({ length: 169 }, (_, k) => {
+        if (r.pres[k] < 0.02) return '<div class="cell out"><span class="lbl">' + cname(k) + '</span></div>';
+        let acc = 0; const seg = [];
+        for (const o of keys) { const w = 100 * Math.min(1, r.opt[o][k]); if (w > 0.5) { seg.push(optColor(o) + " " + acc.toFixed(1) + "% " + Math.min(100, acc + w).toFixed(1) + "%"); acc += w; } }
+        if (acc < 99.5) seg.push("transparent " + Math.min(100, acc).toFixed(1) + "% 100%");
+        return '<div class="cell' + (acc < 2 ? ' fold' : '') + '" style="cursor:default" title="' + cname(k) + ' : ' + keys.map(o => rName(o, st.seat, st) + " " + Math.round(100 * r.opt[o][k]) + " %").join(", ") + '"><span class="fill" style="height:' + (100 * r.pres[k]).toFixed(0) + '%;background:linear-gradient(90deg,' + seg.join(",") + ')"></span><span class="lbl">' + cname(k) + '</span></div>';
+      }).join("");
+      const played = keys.reduce((t, o) => t + tot[o], 0), cond = all < 1325;
+      $("r-title").textContent = "Range de " + SEATS[st.seat] + " · " + depth + " bb";
+      $("r-legend").innerHTML = keys.map(o => '<span><i style="background:' + optColor(o) + '"></i>' + rName(o, st.seat, st) + ' ' + (100 * tot[o] / all).toFixed(1) + ' %</span>').join("") + '<span><i style="background:var(--cell);border:1px solid var(--line)"></i>Fold ' + (100 * (1 - played / all)).toFixed(1) + ' %</span>';
+      $("r-lists").innerHTML = keys.map(o => {
+        const w = r.opt[o].map((x, k) => x * r.pres[k]), txt = toText(w) || "aucune main";
+        return '<div class="rlist"><div class="rlh"><span class="pill" style="background:' + optColor(o) + '">' + rName(o, st.seat, st) + '</span><b>' + (100 * tot[o] / all).toFixed(1) + ' %' + (cond ? ' de sa range' : ' des mains') + '</b><small>' + Math.round(tot[o]) + ' combos</small><button type="button" class="btn" data-copy="' + txt + '">Copier</button></div><p class="mono rtx">' + txt.replace(/,/g, ", ") + '</p></div>';
+      }).join("");
+      $("r-src").textContent = r.tag + "." + (cond ? " Les pourcentages sont exprimés par rapport à la range avec laquelle ce joueur est arrivé là (cases allumées)." : "");
+    } finally { depthOverride = null; }
+  }
+  let rT = 0;
+  const pickR = e => {
+    const b = e.target.closest(".popt"); if (!b) return;
+    if (e.type === "click" && performance.now() - rT < 600) return;
+    if (e.type === "pointerdown") rT = performance.now();
+    racts = racts.slice(0, +b.dataset.n) + b.dataset.a; drawRanges();
+  };
+  $("rline").addEventListener("pointerdown", pickR); $("rline").addEventListener("click", pickR);
+  $("r-undo").addEventListener("click", () => { racts = racts.slice(0, -1); drawRanges(); });
+  $("r-reset").addEventListener("click", () => { racts = ""; drawRanges(); });
+  $("rdepth").addEventListener("change", drawRanges);
+  $("rchips").addEventListener("click", e => { const b = e.target.closest(".btn"); if (b) { $("rdepth").value = b.dataset.d; drawRanges(); } });
+  $("r-lists").addEventListener("click", e => {
+    const b = e.target.closest("[data-copy]"); if (!b) return;
+    try { navigator.clipboard.writeText(b.dataset.copy).then(() => { b.textContent = "Copié"; setTimeout(() => { b.textContent = "Copier"; }, 1200); }, () => { b.textContent = "Copie refusée"; }); } catch (err) { b.textContent = "Copie refusée"; }
+  });
+  // onglets : l'adresse garde la vue affichée
+  function showView() {
+    const r = location.hash === "#ranges";
+    $("view-ranges").hidden = !r; $("view-hand").hidden = r;
+    document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", (b.dataset.view === "ranges") === r));
+    if (r) drawRanges();
+  }
+  document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => { location.hash = b.dataset.view === "ranges" ? "ranges" : "analyse"; showView(); }));
+  window.addEventListener("hashchange", showView);
   function start() {
     try { const m = $("hero").value.replace(/\s/g, ""); hero = m.length === 4 ? [parseCard(m.substr(0, 2)), parseCard(m.substr(2, 2))] : []; } catch (e) { hero = []; }
     try { bd = parseBoardN($("board").value); } catch (e) { bd = []; }
-    drawHero(); drawBoard(); drawPre(); markSizing(); solve();
+    drawHero(); drawBoard(); drawPre(); markSizing(); drawLib(); showView(); solve();
   }
   try { const bin = atob(ENGINE_B64); wasmBytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) wasmBytes[i] = bin.charCodeAt(i); } catch (e) { wasmBytes = null; }
   newEngine().then(ex => { if (!ex) wasmBytes = null; }, () => { wasmBytes = null; }).then(start);
