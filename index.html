@@ -40,7 +40,7 @@ button,input,textarea{font:inherit;color:inherit}
 @media (max-width:920px){.cols{grid-template-columns:minmax(0,1fr)}}
 </style>
 <header class="top">
-  <h1>Solveur postflop heads-up<small>Texas Hold'em : entre ta main, rejoue le préflop, et le solveur te dit quoi jouer à chaque street</small></h1>
+  <h1>Solveur postflop heads-up<small>Texas Hold'em : entre ta main, rejoue le préflop, et le solveur te dit quoi jouer à chaque street · version du 16/12 à 09 h 06</small></h1>
   <div class="stats" aria-live="polite">
     <div class="stat"><span>Itérations</span><b id="st-iter">0</b></div>
     <div class="stat"><span>Exploitabilité</span><b id="st-expl">…</b></div>
@@ -124,7 +124,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
     <p class="note" id="eff-note" style="align-self:end"></p>
   </div>
   <input type="checkbox" id="ante" checked hidden>
-  <p class="note">Étape 2 : choisis les actions du préflop sur la ligne « Préflop ».</p>
+  <p class="note">Étape 2 : choisis les actions sur la ligne d'actions, du préflop à la river.</p>
 
   <h2 class="ttl">3 · Flop</h2>
   <div class="lab"><span class="labrow"><span>Clique 3 cartes · <span id="bd-what"></span></span><span class="chips"><button type="button" class="btn" data-rand="3">Au hasard</button><button type="button" class="btn" id="bd-clear">Vider</button></span></span>
@@ -197,6 +197,13 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .popt.on{background:var(--c);color:#fff;border-color:transparent;font-weight:600}
 .popt small{font:400 11px var(--mono)}
 .pstep.pend{border-style:dashed;min-width:150px}
+.pstep.pcard{min-width:0;background:none;border-color:transparent;padding:8px 2px}
+.pcards{font-size:15px;white-space:nowrap}
+#preline{position:sticky;top:0;z-index:5}
+.sol>*{min-width:0;max-width:100%}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+.cell.fold{color:var(--muted);font-weight:400}
 .table{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:14px}
 .potc{display:grid;justify-items:center;gap:6px}
 .potl{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
@@ -245,20 +252,19 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .act small{font:400 11px var(--mono);color:var(--muted)}
 </style>
 <section class="panel" id="preline">
-  <div class="pfhead"><h2 class="ttl">2 · Préflop : clique l'action de chaque joueur</h2><span class="chips"><button type="button" class="btn" id="p-undo">Annuler la dernière</button><button type="button" class="btn" id="p-reset">Recommencer</button></span></div>
+  <div class="pfhead"><h2 class="ttl">2 · Ligne d'actions : clique l'action de chaque joueur</h2><span class="chips"><button type="button" class="btn" id="p-undo">Annuler la dernière</button><button type="button" class="btn" id="p-reset">Recommencer</button></span></div>
   <div class="pline" id="pline"></div>
   <p class="ptxt" id="ptxt" style="margin-top:10px"></p>
 </section>
 <section class="panel" id="pfpanel" hidden>
-  <div class="pfhead"><h2 class="ttl" id="pf-title">Push/fold</h2><select id="pf-view" aria-label="Range affichée"></select></div>
+  <div class="pfhead"><h2 class="ttl" id="pf-title">Range au préflop</h2><div class="legend" id="pf-legend"></div></div>
   <div class="grid pfgrid" id="pf-grid"></div>
-  <p class="note" style="margin-top:10px">Équilibre de Nash en jetons, tapis égaux, premier joueur à entrer dans le coup. Rouge : mains poussées. Vert : mains qui paient. Ta main est entourée en pointillés. Un seul payeur est pris en compte.</p>
+  <p class="note" style="margin-top:10px">Range du joueur qui doit parler, avec la part de chaque main jouée par option. Clique son action sur la ligne du haut pour passer au joueur suivant. Les ranges d'ouverture, de call et de 3-bet sont approximatives ; les tapis viennent d'un équilibre calculé.</p>
 </section>
 <section class="panel" id="stale" hidden>
   <p class="note" style="font-size:13px;color:var(--ink)">La saisie a changé depuis le dernier calcul. Termine les étapes à gauche, puis clique sur <b>Calculer</b> pour voir le nouveau spot.</p>
 </section>
 <section class="panel node" id="nodepanel">
-  <div class="crumbs" id="crumbs"></div>
   <p id="info"></p>
   <div class="table" id="potbox">
     <div class="seat" id="pb0"></div>
@@ -290,6 +296,12 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .crow.me{background:var(--panel2)}
 .brow{display:grid;grid-template-columns:10px 62px minmax(0,1fr) minmax(0,1.3fr) 84px;gap:10px;align-items:center;padding:5px 0;border-top:1px solid var(--line);font-size:13px}
 .brow i{width:10px;height:10px;border-radius:50%}
+.brow.opp{color:var(--muted)}
+.brow.sep{border-top:1px solid var(--line);color:var(--muted);font:500 12px var(--mono);padding:3px 0;background:var(--panel2)}
+.brow b{font-weight:600}
+.verdict{display:flex;align-items:center;gap:10px;font-size:20px}
+.verdict i{width:14px;height:14px;border-radius:50%}
+#bilan-sum{margin:6px 0 12px;font-size:13px;color:var(--muted);max-width:75ch}
 .brow span:last-child{text-align:right;font-family:var(--mono)}
 @media (max-width:700px){.brow{grid-template-columns:10px 1fr 84px}.brow span:nth-child(2){display:none}.brow span:nth-child(4){grid-column:2/4;color:var(--muted)}}
 .fill{position:absolute;left:0;right:0;bottom:0}
@@ -305,9 +317,10 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .chead span:last-child{text-align:right}
 </style>
 <section class="panel" id="bilan" hidden>
-  <h2 class="ttl" style="margin-bottom:8px">Bilan de la main</h2>
+  <h2 class="ttl" style="margin-bottom:8px">Déroulé et bilan de la main</h2>
+  <div class="verdict" id="bilan-head"></div>
+  <p id="bilan-sum"></p>
   <div id="bilan-rows"></div>
-  <p class="note" id="bilan-sum" style="margin-top:8px"></p>
 </section>
 <div class="work" id="work">
   <section class="panel">
@@ -993,6 +1006,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     running = true; stopFlag = false; $("go").textContent = "Arrêter le calcul"; $("prog").style.width = "0%";
     showBoard(cfg.board); $("acts").innerHTML = ""; $("mix").hidden = true; $("work").hidden = true; $("pick").hidden = true; $("advice").hidden = true;
     $("info").textContent = "Calcul " + ["du flop", "du turn", "de la river"][cfg.board.length - 3] + " en cours…";
+    cur = null; lineTail = { wait: ["Flop", "Turn", "River"][cfg.board.length - 3] };
     newEngine().then(ex => {
       try { solver = makeSolver(cfg, ex); } catch (e) { running = false; $("go").textContent = "Calculer"; $("info").textContent = e.message; $("err").textContent = e.message; replay = null; return; }
       curCfg = cfg; curCard = cardLabel || null; rootBoard = cfg.board.slice(); path = []; selKey = null; stats = null; cur = null;
@@ -1022,7 +1036,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     let cfg;
     try { cfg = readCfg(); } catch (e) { $("err").textContent = e.message; replay = null; return; }
     $("err").textContent = ""; save();
-    stages = []; decisions = []; heroSide = hero.length === 2 ? pres.heroSide : null;
+    stages = []; decisions = []; handOver = false; heroSide = hero.length === 2 ? pres.heroSide : null;
     solvedKey = spotKey(); staleNow = false; $("stale").hidden = true; $("nodepanel").hidden = false;
     drawBilan(); runStage(cfg, null);
   }
@@ -1051,17 +1065,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     $("potbar").style.width = Math.min(100, 100 * pot / (pot + rem[0] + rem[1])).toFixed(1) + "%";
     $("pots").textContent = "tapis restant = " + (Math.min(rem[0], rem[1]) / pot).toFixed(1) + " fois le pot";
   }
-  function drawCrumbs() {
-    const all = stages.map(s => ({ path: s.path, card: s.card })).concat([{ path, card: curCard }]);
-    let h = "", first = true;
-    all.forEach((st, si) => {
-      const last = si === all.length - 1;
-      if (st.card || first) h += (first ? "" : '<span class="sep">›</span>') + '<button type="button" class="crumb' + (last && !st.path.length ? ' cur' : '') + '" data-s="' + si + '" data-i="0">' + (st.card || "Début") + '</button>';
-      first = false;
-      st.path.forEach((x, i) => { h += '<span class="sep">›</span><button type="button" class="crumb' + (last && i === st.path.length - 1 ? ' cur' : '') + '" data-s="' + si + '" data-i="' + (i + 1) + '">' + x.label + '</button>'; });
-    });
-    $("crumbs").innerHTML = h;
-  }
+  const drawCrumbs = () => drawLine();
   function goTo(si, i) {
     if (running || !solver) return;
     if (si < stages.length) { const st = stages[si]; stages.length = si; solver = st.solver; path = st.path; rootBoard = st.rootBoard; heroIdx = st.heroIdx; stats = st.stats; curCfg = st.cfg; curCard = st.card; }
@@ -1076,7 +1080,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       evs.forEach((e, i) => { if (e != null && (evs[bi] == null || e > evs[bi])) bi = i; });
       decisions.push({ stage: stages.length, len: path.length, street: cur.street, played: a.label, f: cur.v.strat[ai * cur.np + heroIdx], evPlayed: evs[ai], evBest: evs[bi], best: cur.nd.actions[bi].label, pot: cur.pot });
     }
-    path.push({ v: ai, label: who(cur.p) + " " + a.label });
+    path.push({ v: ai, label: who(cur.p) + " " + a.label, who: who(cur.p), me: cur.me, opts: cur.nd.actions.map((x, k) => ({ label: x.label, pct: cur.pct[k], col: color(cur.nd, k) })) });
   }
   // rejoue automatiquement les actions d'une main importée, tant qu'elles existent dans l'arbre
   function replayStep() {
@@ -1115,12 +1119,14 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     if (!solver) return;
     const v = solver.view(path.map(x => x.v)), nd = v.node, bnow = boardNow();
     showBoard(bnow); showStats(tStart);
-    drawCrumbs(); $("replay-note").textContent = replayNote; $("replay-note").hidden = !replayNote;
+    $("replay-note").textContent = replayNote; $("replay-note").hidden = !replayNote;
+    handOver = !!(nd.terminal || (nd.chance && nd.allin));
+    lineTail = nd.terminal ? { end: nd.terminal === "fold" ? who(nd.winner) + " remporte le pot" : "showdown" } : nd.chance ? (nd.allin ? { end: "à tapis, les cartes sont distribuées" } : { pick: bnow.length === 3 ? "Turn" : "River" }) : null;
     $("pick").hidden = true; $("advice").hidden = true; drawBilan();
     drawTable(v.pot, nd.c, nd.base || 0, nd.terminal || nd.chance ? -1 : nd.player);
     const mine = heroSide != null && heroIdx >= 0;
     if (nd.terminal || nd.chance) {
-      cur = null; $("acts").innerHTML = ""; $("mix").hidden = true; $("work").hidden = true;
+      cur = null; drawLine(); $("acts").innerHTML = ""; $("mix").hidden = true; $("work").hidden = true;
       if (nd.terminal === 'fold') $("info").innerHTML = '<span class="who">' + who(nd.winner) + '</span>remporte le pot, son adversaire a foldé. Reviens en arrière avec le fil ci-dessus.';
       else if (nd.terminal) $("info").innerHTML = 'Showdown pour un pot de <b>' + fmt(v.pot) + ' bb</b>. Reviens en arrière avec le fil ci-dessus.';
       else if (nd.allin) $("info").innerHTML = 'Les deux joueurs sont à tapis pour un pot de <b>' + fmt(v.pot) + ' bb</b> : plus de décision, les cartes restantes sont distribuées.';
@@ -1177,20 +1183,46 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       }
       return '<button type="button" class="cell' + (k === selKey ? ' sel' : '') + (me && k === myKey ? ' me' : '') + '" data-k="' + k + '" aria-label="' + cname(k) + '">' + g + '<span class="lbl">' + cname(k) + '</span></button>';
     }).join("");
-    cur = { v, nd, cells, p, np, nA, me, pot: v.pot, street: bnow.length - 3 };
+    cur = { v, nd, cells, p, np, nA, me, pct, pot: v.pot, street: bnow.length - 3 };
+    drawLine();
     detail(selKey);
   }
   const dot = r => r < 0.005 ? "var(--a-pass)" : r < 0.03 ? "var(--a-b1)" : "var(--a-b3)";
+  let handOver = false;
+  // déroulé complet de la main : chaque action dans l'ordre, avec un avis sur les tiennes
   function drawBilan() {
-    const rows = preDecisions().concat(staleNow ? [] : decisions);
-    $("bilan").hidden = !rows.length; if (!rows.length) return;
-    let lost = 0;
-    $("bilan-rows").innerHTML = rows.map(d => {
-      if (d.pre) return '<div class="brow"><i style="background:' + dot(d.f >= 0.5 ? 0 : d.f >= 0.1 ? 0.01 : 1) + '"></i><span>Préflop</span><span>' + d.played + '</span><span>' + (d.nash ? "L'équilibre push/fold le joue " : 'Les charts le jouent ') + (100 * d.f).toFixed(0) + ' % du temps</span><span>–</span></div>';
-      const loss = d.evBest != null && d.evPlayed != null ? Math.max(0, d.evBest - d.evPlayed) : null; if (loss) lost += loss;
-      return '<div class="brow"><i style="background:' + dot(loss == null ? 0 : loss / d.pot) + '"></i><span>' + ["Flop", "Turn", "River"][d.street] + '</span><span>' + d.played + '</span><span>Le solveur le joue ' + (100 * d.f).toFixed(0) + ' % du temps' + (loss > 0.005 && d.best !== d.played ? ' · meilleure EV : ' + d.best : '') + '</span><span>' + (loss == null ? '–' : loss < 0.005 ? '0 bb' : '−' + loss.toFixed(2) + ' bb') + '</span></div>';
-    }).join("");
-    $("bilan-sum").textContent = decisions.length && !staleNow ? "EV perdue après le flop sur cette main : " + lost.toFixed(2) + " bb. Vert : conforme au solveur. Orange : écart léger. Rouge : erreur nette (plus de 3 % du pot)." : (pres && pres.end ? "La main s'arrête au préflop." : "Tes décisions après le flop s'ajouteront ici au fur et à mesure.");
+    const pre = preDecisions(), live = !staleNow && solver && solvedKey != null;
+    const steps = [];
+    if (live) stages.map((st, i) => ({ path: st.path, card: st.card, nb: st.rootBoard.length, i })).concat([{ path, card: curCard, nb: rootBoard.length, i: stages.length }])
+      .forEach(st => { if (st.card) steps.push({ card: st.card }); st.path.forEach((x, k) => steps.push({ street: st.nb - 3, label: x.label, d: decisions.find(d => d.stage === st.i && d.len === k) })); });
+    $("bilan").hidden = !pre.length && !steps.length; if ($("bilan").hidden) return;
+    let lost = 0, worst = null, nDec = 0, offChart = false, h = "";
+    for (const d of pre) {
+      const ok = d.f >= 0.5, mid = d.f >= 0.1; if (!mid) offChart = true;
+      h += '<div class="brow"><i style="background:' + dot(ok ? 0 : mid ? 0.01 : 1) + '"></i><span>Préflop</span><span><b>Toi</b> · ' + d.played + '</span><span>' + (ok ? "Conforme" : mid ? "Possible, peu fréquent" : "Hors range") + " : " + (d.nash ? "l'équilibre push/fold" : "les charts") + " le joue" + (d.nash ? " " : "nt ") + (100 * d.f).toFixed(0) + ' % du temps</span><span>–</span></div>';
+    }
+    for (const x of steps) {
+      if (x.card) { h += '<div class="brow sep"><i></i><span></span><span>' + x.card + '</span><span></span><span></span></div>'; continue; }
+      const st = ["Flop", "Turn", "River"][x.street], d = x.d;
+      if (!d) { h += '<div class="brow opp"><i></i><span>' + st + '</span><span>' + x.label + '</span><span></span><span></span></div>'; continue; }
+      const loss = d.evBest != null && d.evPlayed != null ? Math.max(0, d.evBest - d.evPlayed) : 0, rel = loss / d.pot; lost += loss; nDec++;
+      if (!worst || rel > worst.rel) worst = { rel, st, d, loss };
+      const word = rel < 0.005 ? (d.f >= 0.1 ? "Bien joué" : "Inhabituel, mais sans coût") : rel < 0.03 ? "Imprécis" : "Erreur";
+      h += '<div class="brow"><i style="background:' + dot(rel) + '"></i><span>' + st + '</span><span><b>Toi</b> · ' + d.played + '</span><span>' + word + ' : le solveur le joue ' + (100 * d.f).toFixed(0) + ' % du temps' + (rel >= 0.005 && d.best !== d.played ? ', il préfère ' + d.best : '') + '</span><span>' + (loss < 0.005 ? '0 bb' : '−' + loss.toFixed(2) + ' bb') + '</span></div>';
+    }
+    $("bilan-rows").innerHTML = h;
+    // avis d'ensemble, une fois la main terminée
+    const over = (pres && pres.end) || (live && handOver);
+    let verdict = "Main en cours", color = "var(--muted)", text = "Le bilan se complète à chaque action. L'avis d'ensemble arrive à la fin de la main.";
+    if (over) {
+      if (!nDec) { verdict = offChart ? "Préflop à revoir" : "Rien à signaler"; color = dot(offChart ? 1 : 0); text = offChart ? "Ton action préflop sort des ranges de référence. Il n'y a pas eu de décision après le flop." : "Ton préflop est conforme et il n'y a pas eu de décision après le flop."; }
+      else if (worst.rel >= 0.03) { verdict = "Une erreur à corriger"; color = dot(1); text = "Au " + worst.st.toLowerCase() + ", " + worst.d.played + " t'a coûté " + worst.loss.toFixed(2) + " bb : le solveur préférait " + worst.d.best + ". Total perdu après le flop : " + lost.toFixed(2) + " bb."; }
+      else if (worst.rel >= 0.005) { verdict = "Correct, avec une imprécision"; color = dot(0.01); text = "Rien de grave : " + lost.toFixed(2) + " bb perdus en tout après le flop, surtout au " + worst.st.toLowerCase() + " où le solveur préférait " + worst.d.best + "."; }
+      else { verdict = "Bien joué"; color = dot(0); text = "Tes " + nDec + " décision" + (nDec > 1 ? "s" : "") + " après le flop sont conformes au solveur (" + lost.toFixed(2) + " bb d'écart)."; }
+      if (nDec && offChart) text += " Ton entrée dans le coup au préflop sort en revanche des ranges de référence.";
+    }
+    $("bilan-head").innerHTML = '<i style="background:' + color + '"></i><b>' + verdict + '</b>';
+    $("bilan-sum").textContent = text + (over ? " Vert : conforme. Orange : écart léger. Rouge : plus de 3 % du pot perdu." : "");
   }
   function detail(k) {
     if (!cur || k == null || !cur.cells[k] || !cur.cells[k].cnt) return;
@@ -1404,10 +1436,10 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   }
   let bd = [];
   const optColor = o => o === "f" ? "var(--a-fold)" : o === "c" || o === "k" ? "var(--a-pass)" : o === "a" || o === "j" ? "var(--a-b4)" : "var(--a-b2)";
-  function drawPre() {
-    const acts = $("pre").value, hp = +$("hpos").value, st = preState(acts); pres = st;
-    $("eff-note").textContent = "Tapis effectif " + depthNow() + " bb (le plus petit des deux). Ante de 1 bb toujours comptée.";
-    // une colonne par décision, dans l'ordre : toutes les options restent visibles, cliquer sur une autre reprend la main à cet endroit
+  let lineTail = null;   // dernière colonne de la ligne : calcul en cours, carte à choisir, fin de main
+  function drawLine() {
+    const acts = $("pre").value, hp = +$("hpos").value, st = pres || preState(acts);
+    // préflop : une colonne par décision, toutes les options visibles
     let h = "";
     for (let n = 0; n <= acts.length; n++) {
       const sx = n < acts.length ? preState(acts.slice(0, n)) : st;
@@ -1416,9 +1448,62 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       h += '<div class="pstep' + (n === acts.length ? ' cur' : '') + '"><h3>' + SEATS[sx.seat] + (me ? '<small>toi</small>' : '') + '</h3>' +
         sx.opts.map(o => '<button type="button" class="popt' + (acts[n] === o ? ' on' : '') + '" data-n="' + n + '" data-a="' + o + '" style="--c:' + optColor(o) + '"><span>' + actName(o, sx.seat, sx) + '</span>' + (fr && !fr.both && fr[o] != null ? '<small>' + Math.round(100 * fr[o]) + ' %</small>' : '') + '</button>').join("") + '</div>';
     }
-    if (st.done) h += '<div class="pstep pend"><h3>Flop</h3><span class="note">' + st.names.join(" contre ") + '<br>pot ' + st.pot + ' bb</span></div>';
-    else if (st.end) h += '<div class="pstep pend"><h3>Fin de la main</h3><span class="note">pas de flop</span></div>';
+    const live = st.done && !staleNow && solver && solvedKey != null;
+    const cardsTxt = cs => cs.map(c => '<span class="cd s-' + SUITS[c & 3] + '">' + RANKS[c >> 2] + SYM[SUITS[c & 3]] + '</span>').join(" ");
+    if (st.end) h += '<div class="pstep pend"><h3>Fin de la main</h3><span class="note">pas de flop</span></div>';
+    else if (st.done && !live) h += '<div class="pstep pend"><h3>Flop</h3><span class="note">' + st.names.join(" contre ") + ', pot ' + st.pot + ' bb<br>Clique 3 cartes à gauche, puis Calculer.</span></div>';
+    else if (live) {
+      // après le flop : une colonne par street et par décision ; cliquer une autre option reprend la main à cet endroit
+      const all = stages.map(x => ({ path: x.path, board: x.rootBoard })).concat([{ path, board: rootBoard }]);
+      all.forEach((sg, si) => {
+        const nb = sg.board.length, name = ["Flop", "Turn", "River"][nb - 3];
+        h += '<div class="pstep pcard"><h3>' + name + '</h3><span class="pcards">' + cardsTxt(si === 0 ? sg.board : sg.board.slice(-1)) + '</span></div>';
+        sg.path.forEach((x, i) => {
+          h += '<div class="pstep"><h3>' + x.who + (x.me ? '<small>toi</small>' : '') + '</h3>' + x.opts.map((o, k) => '<button type="button" class="popt' + (k === x.v ? ' on' : '') + '" data-s="' + si + '" data-i="' + i + '" data-a="' + k + '" style="--c:' + o.col + '"><span>' + o.label + '</span><small>' + o.pct.toFixed(0) + ' %</small></button>').join("") + '</div>';
+        });
+      });
+      if (lineTail && lineTail.wait) h += '<div class="pstep pend cur"><h3>' + lineTail.wait + '</h3><span class="note">calcul en cours…</span></div>';
+      else if (cur) h += '<div class="pstep cur"><h3>' + who(cur.p) + (cur.me ? '<small>toi</small>' : '') + '</h3>' + cur.nd.actions.map((a, k) => '<button type="button" class="popt" data-s="' + stages.length + '" data-i="' + path.length + '" data-a="' + k + '" style="--c:' + color(cur.nd, k) + '"><span>' + a.label + '</span><small>' + cur.pct[k].toFixed(0) + ' %</small></button>').join("") + '</div>';
+      else if (lineTail && lineTail.pick) h += '<div class="pstep pend cur"><h3>' + lineTail.pick + '</h3><span class="note">choisis la carte ci-dessous</span></div>';
+      else if (lineTail && lineTail.end) h += '<div class="pstep pend"><h3>Fin de la main</h3><span class="note">' + lineTail.end + '</span></div>';
+    }
     $("pline").innerHTML = h; $("pline").scrollLeft = 1e6;
+  }
+  // range du joueur qui doit parler au préflop : part de chaque main jouée avec chaque option
+  function preRanges(st) {
+    const one = new Float64Array(169).fill(1), z = () => new Float64Array(169);
+    if (st.shover != null) return { pres: one, opt: { k: nash().call[st.shover][st.seat] } };
+    if (st.jammer != null) return { pres: rfiW(st.opener), opt: { k: resteal(st.opener, st.jammer).call } };
+    if (st.tb != null) { const op = rfiW(st.opener), c3 = call3bRange(st.opener, st.tb); return { pres: op, opt: { c: c3.map((x, k) => op[k] > 0 ? Math.min(1, x / op[k]) : 0) } }; }
+    if (st.opener != null) {
+      const t3 = tbRange(st.seat, st.opener), cl = callRange(st.seat, st.opener);
+      if (!st.jamOk) return { pres: one, opt: { "3": t3, c: cl } };
+      const jm = resteal(st.opener, st.seat).jam;
+      return { pres: one, opt: st.seat === 5 ? { j: jm.map((x, k) => x * (1 - cl[k])), c: cl } : { j: jm, c: cl.map((x, k) => x * (1 - jm[k])) } };
+    }
+    return { pres: one, opt: st.short ? { a: nash().push[st.seat] } : { r: rfiW(st.seat) } };
+  }
+  function drawPreGrid(st) {
+    const show = st.seat != null; $("pfpanel").hidden = !show; if (!show) return;
+    const { pres: pr, opt } = preRanges(st), keys = Object.keys(opt), hp = +$("hpos").value;
+    const myKey = st.seat === hp && hero.length === 2 ? cellOf(Math.max(hero[0], hero[1]), Math.min(hero[0], hero[1])) : -1;
+    const tot = {}; let all = 0;
+    for (let k = 0; k < 169; k++) { const w = pr[k] * ccount(k); all += w; for (const o of keys) tot[o] = (tot[o] || 0) + w * opt[o][k]; }
+    $("pf-grid").innerHTML = Array.from({ length: 169 }, (_, k) => {
+      if (pr[k] < 0.02) return '<div class="cell out' + (k === myKey ? ' me' : '') + '"><span class="lbl">' + cname(k) + '</span></div>';
+      let acc = 0; const seg = [];
+      for (const o of keys) { const w = 100 * Math.min(1, opt[o][k]); if (w > 0.5) { seg.push(optColor(o) + " " + acc.toFixed(1) + "% " + Math.min(100, acc + w).toFixed(1) + "%"); acc += w; } }
+      if (acc < 99.5) seg.push("transparent " + Math.min(100, acc).toFixed(1) + "% 100%");
+      const tip = keys.map(o => actName(o, st.seat, st) + " " + Math.round(100 * opt[o][k]) + " %").join(", ");
+      return '<div class="cell' + (acc < 2 ? ' fold' : '') + (k === myKey ? ' me' : '') + '" style="cursor:default" title="' + cname(k) + ' : ' + tip + '"><span class="fill" style="height:' + (100 * pr[k]).toFixed(0) + '%;background:linear-gradient(90deg,' + seg.join(",") + ')"></span><span class="lbl">' + cname(k) + '</span></div>';
+    }).join("");
+    $("pf-title").textContent = "Range de " + SEATS[st.seat] + (st.seat === hp ? " (toi)" : "") + " au préflop";
+    $("pf-legend").innerHTML = keys.map(o => '<span><i style="background:' + optColor(o) + '"></i>' + actName(o, st.seat, st) + ' ' + (100 * tot[o] / all).toFixed(0) + ' %</span>').join("") + '<span><i style="background:var(--cell);border:1px solid var(--line)"></i>Fold ' + (100 * (1 - keys.reduce((t, o) => t + tot[o], 0) / all)).toFixed(0) + ' %</span>';
+  }
+  function drawPre() {
+    const acts = $("pre").value, st = preState(acts); pres = st;
+    $("eff-note").textContent = "Tapis effectif " + depthNow() + " bb (le plus petit des deux). Ante de 1 bb toujours comptée.";
+    const hp = +$("hpos").value;
     if (st.done) {
       names = st.names.slice();
       $("r0").value = st.r[0]; $("r1").value = st.r[1]; $("pot").value = st.pot; $("stack").value = st.stack;
@@ -1435,11 +1520,9 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       $("ptxt").innerHTML = (me ? "À toi de parler en " + SEATS[st.seat] + "." : "Qu'a fait " + SEATS[st.seat] + " ?") + adv;
     }
     $("st-l0").textContent = "EV " + names[0]; $("st-l1").textContent = "EV " + names[1];
-    updateRanges(); drawBilan();
-    drawPf(st.shover != null ? st.shover + "-" + st.seat : st.seat != null && st.opener == null && st.short ? String(st.seat) : null);
-    checkStale();
+    updateRanges(); drawBilan(); drawPreGrid(st);
+    checkStale(); drawLine();
   }
-  // ----- tableau push/fold (tapis courts) -----
   // le spot affiché à droite n'est valable que pour la saisie qui a servi au calcul
   const spotKey = () => [$("pre").value, $("depth").value, $("vdepth").value, $("hpos").value, $("hero").value, $("board").value].join("|");
   let solvedKey = null, staleNow = false;
@@ -1450,28 +1533,18 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     if (st) $("work").hidden = true; else render();
     drawBilan();
   }
-  function drawPf(view) {
-    const S = depthNow(), show = S <= PF_MAX;
-    $("pfpanel").hidden = !show; if (!show) return;
-    const n = nash(), hp = +$("hpos").value, sel = $("pf-view");
-    const want = view || (sel.dataset.key === S + "|" + $("ante").checked ? sel.value : "") || (hp < 5 ? String(hp) : "4-5");
-    let h = "";
-    for (let p = 0; p < 5; p++) h += '<option value="' + p + '">Tapis de ' + SEATS[p] + ' · ' + pfPct(n.push[p]).toFixed(0) + ' % des mains</option>';
-    for (let p = 0; p < 5; p++) for (let j = p + 1; j < 6; j++) h += '<option value="' + p + '-' + j + '">' + SEATS[j] + ' paie le tapis de ' + SEATS[p] + ' · ' + pfPct(n.call[p][j]).toFixed(0) + ' %</option>';
-    sel.innerHTML = h; sel.value = want; if (!sel.value) sel.value = "0"; sel.dataset.key = S + "|" + $("ante").checked;
-    const parts = sel.value.split("-").map(Number), r = parts.length === 1 ? n.push[parts[0]] : n.call[parts[0]][parts[1]], col = parts.length === 1 ? "var(--a-b3)" : "var(--a-pass)";
-    const myKey = hero.length === 2 ? cellOf(Math.max(hero[0], hero[1]), Math.min(hero[0], hero[1])) : -1;
-    $("pf-grid").innerHTML = Array.from(r, (f, k) => f < 0.03 ? '<div class="cell out' + (k === myKey ? ' me' : '') + '"><span class="lbl">' + cname(k) + '</span></div>'
-      : '<div class="cell' + (k === myKey ? ' me' : '') + '" style="cursor:default" title="' + cname(k) + ' : ' + Math.round(100 * f) + ' %"><span class="fill" style="height:' + Math.min(100, 100 * f).toFixed(0) + '%;background:' + col + '"></span><span class="lbl">' + cname(k) + '</span></div>').join("");
-    $("pf-title").textContent = "Push/fold à " + S + " bb" + ($("ante").checked ? ", avec ante" : ", sans ante");
-  }
-  $("pf-view").addEventListener("change", () => drawPf($("pf-view").value));
   // on réagit dès l'appui : si un champ de tapis vient d'être modifié, sa validation redessine la ligne et le clic serait perdu
   let plineT = 0;
   const pickPre = e => {
     const b = e.target.closest(".popt"); if (!b) return;
     if (e.type === "click" && performance.now() - plineT < 600) return;
     if (e.type === "pointerdown") plineT = performance.now();
+    if (b.dataset.s != null) {   // action après le flop : on se replace à cet endroit, puis on joue l'option
+      if (running || !solver) return;
+      goTo(+b.dataset.s, +b.dataset.i);
+      if (cur) { replayNote = ""; playAction(+b.dataset.a); render(); }
+      return;
+    }
     $("pre").value = $("pre").value.slice(0, +b.dataset.n) + b.dataset.a; drawPre();
   };
   $("pline").addEventListener("pointerdown", pickPre); $("pline").addEventListener("click", pickPre);
@@ -1567,7 +1640,6 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
 
   // ----- navigation dans l'arbre -----
   $("spot").addEventListener("submit", e => { e.preventDefault(); solve(); });
-  $("crumbs").addEventListener("click", e => { const b = e.target.closest(".crumb"); if (b) goTo(+b.dataset.s, +b.dataset.i); });
   $("acts").addEventListener("click", e => {
     const b = e.target.closest(".act"); if (!b || !cur || running) return;
     replayNote = ""; playAction(+b.dataset.a); render();
