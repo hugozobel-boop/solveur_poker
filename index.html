@@ -40,7 +40,7 @@ button,input,textarea{font:inherit;color:inherit}
 @media (max-width:920px){.cols{grid-template-columns:minmax(0,1fr)}}
 </style>
 <header class="top">
-  <h1>Solveur postflop heads-up<small>Texas Hold'em : entre ta main, rejoue le préflop, et le solveur te dit quoi jouer à chaque street · version du 16/12 à 09 h 06</small></h1>
+  <h1>Solveur postflop heads-up<small>Tournoi 6-max, en jetons · version du 16/12 à 09 h 21</small></h1>
   <div class="stats" aria-live="polite">
     <div class="stat"><span>Itérations</span><b id="st-iter">0</b></div>
     <div class="stat"><span>Exploitabilité</span><b id="st-expl">…</b></div>
@@ -199,15 +199,27 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .pstep.pend{border-style:dashed;min-width:150px}
 .pstep.pcard{min-width:0;background:none;border-color:transparent;padding:8px 2px}
 .pcards{font-size:15px;white-space:nowrap}
-#preline{position:sticky;top:0;z-index:5}
+#preline{position:sticky;top:0;z-index:5;padding:10px 12px}
+#preline .pfhead{margin-bottom:6px}
+#preline .btn{padding:3px 9px}
+.pstep{padding:6px!important;gap:3px!important}
+.pstep h3{font-size:11.5px!important}
+.popt{padding:3px 6px!important;font-size:11.5px!important}
+#grid,#pf-grid{max-width:max(360px,calc(100vh - 290px))}
+.app{padding-top:10px!important;gap:10px!important}
+.top h1{font-size:16px!important}
+.top h1 small{font-size:11.5px!important}
+.stat b{font-size:13px!important}
+.stat span{font-size:10px!important}
+.sol{gap:10px!important}
 .sol>*{min-width:0;max-width:100%}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted)}
 .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
 .cell.fold{color:var(--muted);font-weight:400}
-.table{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:14px}
+.table{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:14px}
 .potc{display:grid;justify-items:center;gap:6px}
 .potl{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
-#potv{font:600 32px/1 var(--mono);font-variant-numeric:tabular-nums}
+#potv{font:600 28px/1 var(--mono);font-variant-numeric:tabular-nums}
 .potc small{font:400 12px var(--mono);color:var(--muted)}
 .spr{width:150px;height:5px;border-radius:3px;background:var(--cell);overflow:hidden}
 .spr i{display:block;height:100%;background:var(--ink)}
@@ -217,10 +229,10 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .seat b{font:500 16px var(--mono);font-variant-numeric:tabular-nums}
 .seat small{color:var(--muted);font-size:11px}
 .seat .bet{font:500 12px var(--mono);background:var(--a-b2);color:#fff;border-radius:999px;padding:1px 9px}
-@media (max-width:560px){.table{grid-template-columns:1fr 1fr}.potc{grid-column:1/-1;grid-row:1}}
+.potc{grid-column:1/-1;grid-row:1}
 .pfhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:10px}
 .pfhead select{width:auto;max-width:100%}
-.pfgrid{max-width:520px}
+#acts{display:none!important}
 .crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .crumb{background:none;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted);cursor:pointer}
 .crumb:hover{color:var(--ink)}
@@ -231,7 +243,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 #info .who{display:inline-block;background:var(--ink);color:var(--bg);font-weight:600;border-radius:5px;padding:1px 8px;margin-right:6px}
 #info b{font-family:var(--mono);font-weight:500}
 .board{display:flex;gap:6px}
-.card{display:grid;place-items:center;width:42px;height:58px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);border-bottom:3px solid var(--suit);color:var(--suit);font-family:var(--mono);line-height:1}
+.card{display:grid;place-items:center;width:38px;height:52px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);border-bottom:3px solid var(--suit);color:var(--suit);font-family:var(--mono);line-height:1}
 .card b{font-size:20px;font-weight:600}
 .card i{font-style:normal;font-size:17px;margin-top:-10px}
 .mix{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--cell)}
@@ -256,38 +268,14 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
   <div class="pline" id="pline"></div>
   <p class="ptxt" id="ptxt" style="margin-top:10px"></p>
 </section>
-<section class="panel" id="pfpanel" hidden>
-  <div class="pfhead"><h2 class="ttl" id="pf-title">Range au préflop</h2><div class="legend" id="pf-legend"></div></div>
-  <div class="grid pfgrid" id="pf-grid"></div>
-  <p class="note" style="margin-top:10px">Range du joueur qui doit parler, avec la part de chaque main jouée par option. Clique son action sur la ligne du haut pour passer au joueur suivant. Les ranges d'ouverture, de call et de 3-bet sont approximatives ; les tapis viennent d'un équilibre calculé.</p>
-</section>
-<section class="panel" id="stale" hidden>
-  <p class="note" style="font-size:13px;color:var(--ink)">La saisie a changé depuis le dernier calcul. Termine les étapes à gauche, puis clique sur <b>Calculer</b> pour voir le nouveau spot.</p>
-</section>
-<section class="panel node" id="nodepanel">
-  <p id="info"></p>
-  <div class="table" id="potbox">
-    <div class="seat" id="pb0"></div>
-    <div class="potc">
-      <span class="potl">Pot</span><b id="potv">…</b>
-      <div class="spr" title="Part du pot dans l'ensemble des jetons en jeu"><i id="potbar"></i></div><small id="pots"></small>
-      <div class="board" id="cards" aria-label="Board"></div>
-    </div>
-    <div class="seat" id="pb1"></div>
-  </div>
-  <div class="mix" id="mix" aria-hidden="true"></div>
-  <p class="note" id="replay-note" hidden></p>
-  <div class="advice" id="advice" hidden></div>
-  <div class="acts" id="acts"></div>
-  <div class="pick" id="pick" hidden>
-    <div class="deck" id="pickdeck"></div>
-    <span class="chips"><button type="button" class="btn" id="pick-rand">Carte au hasard</button></span>
-  </div>
-</section>
+
+
+
 
 <style>
-.work{display:grid;grid-template-columns:minmax(0,600px) minmax(270px,1fr);gap:14px;align-items:start}
-@media (max-width:1140px){.work{grid-template-columns:minmax(0,1fr)}}
+.stagecols{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:14px;align-items:start}
+.colL,.colR{display:grid;gap:14px;min-width:0}
+@media (max-width:1100px){.stagecols{grid-template-columns:minmax(0,1fr)}}
 .grid{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:2px}
 .cell{position:relative;aspect-ratio:1;border:0;border-radius:3px;padding:0;background:var(--cell);overflow:hidden;cursor:pointer;color:#fff;font:600 clamp(8px,1.3vw,12.5px) var(--mono);display:grid;place-items:center}
 .cell.out{cursor:default;color:var(--muted);font-weight:400;opacity:.38}
@@ -316,23 +304,57 @@ details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .chead{display:grid;grid-template-columns:54px minmax(0,1fr) 46px;gap:10px;font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding-bottom:4px}
 .chead span:last-child{text-align:right}
 </style>
+
+<div class="stagecols">
+  <div class="colL">
+<section class="panel" id="pfpanel" hidden>
+  <div class="pfhead"><h2 class="ttl" id="pf-title">Range au préflop</h2><div class="legend" id="pf-legend"></div></div>
+  <div class="grid pfgrid" id="pf-grid"></div>
+  <p class="note" style="margin-top:10px">Range du joueur qui doit parler, avec la part de chaque main jouée par option. Clique son action sur la ligne du haut pour passer au joueur suivant. Les ranges d'ouverture, de call et de 3-bet sont approximatives ; les tapis viennent d'un équilibre calculé.</p>
+</section>
+<section class="panel" id="work">
+    <div class="grid" id="grid"></div>
+    <p class="note" style="margin-top:10px">Survole une case pour voir ses combos, clique pour la garder affichée. La hauteur colorée compare la présence de chaque main à celle de la main la plus présente à ce point de l'arbre.</p>
+  </section>
+  </div>
+  <div class="colR">
+<section class="panel" id="stale" hidden>
+  <p class="note" style="font-size:13px;color:var(--ink)">La saisie a changé depuis le dernier calcul. Termine les étapes à gauche, puis clique sur <b>Calculer</b> pour voir le nouveau spot.</p>
+</section>
+<section class="panel node" id="nodepanel">
+  <p id="info"></p>
+  <div class="table" id="potbox">
+    <div class="seat" id="pb0"></div>
+    <div class="potc">
+      <span class="potl">Pot</span><b id="potv">…</b>
+      <div class="spr" title="Part du pot dans l'ensemble des jetons en jeu"><i id="potbar"></i></div><small id="pots"></small>
+      <div class="board" id="cards" aria-label="Board"></div>
+    </div>
+    <div class="seat" id="pb1"></div>
+  </div>
+  <div class="mix" id="mix" aria-hidden="true"></div>
+  <p class="note" id="replay-note" hidden></p>
+  <div class="advice" id="advice" hidden></div>
+  <div class="acts" id="acts"></div>
+  <div class="pick" id="pick" hidden>
+    <div class="deck" id="pickdeck"></div>
+    <span class="chips"><button type="button" class="btn" id="pick-rand">Carte au hasard</button></span>
+  </div>
+</section>
+<section class="panel" id="work2">
+    <div class="dhead"><b id="dt-name"></b><span id="dt-sub"></span></div>
+    <div class="chead"><span>Combo</span><span>Stratégie</span><span>EV (bb)</span></div>
+    <div id="detail"></div>
+    <p class="note" style="margin-top:10px">Survole un segment pour voir l'EV de cette action. L'EV compte le pot gagné moins les jetons investis depuis le début de la street affichée.</p>
+  </section>
+  </div>
+</div>
 <section class="panel" id="bilan" hidden>
   <h2 class="ttl" style="margin-bottom:8px">Déroulé et bilan de la main</h2>
   <div class="verdict" id="bilan-head"></div>
   <p id="bilan-sum"></p>
   <div id="bilan-rows"></div>
 </section>
-<div class="work" id="work">
-  <section class="panel">
-    <div class="grid" id="grid"></div>
-    <p class="note" style="margin-top:10px">Survole une case pour voir ses combos, clique pour la garder affichée. La hauteur colorée compare la présence de chaque main à celle de la main la plus présente à ce point de l'arbre.</p>
-  </section>
-  <section class="panel">
-    <div class="dhead"><b id="dt-name"></b><span id="dt-sub"></span></div>
-    <div class="chead"><span>Combo</span><span>Stratégie</span><span>EV (bb)</span></div>
-    <div id="detail"></div>
-    <p class="note" style="margin-top:10px">Survole un segment pour voir l'EV de cette action. L'EV compte le pot gagné moins les jetons investis depuis le début de la street affichée.</p>
-  </section>
 </div>
 </div>
 
@@ -1004,7 +1026,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   // lance le calcul d'une étape (street) ; cardLabel : carte qui ouvre l'étape, pour le fil d'actions
   function runStage(cfg, cardLabel) {
     running = true; stopFlag = false; $("go").textContent = "Arrêter le calcul"; $("prog").style.width = "0%";
-    showBoard(cfg.board); $("acts").innerHTML = ""; $("mix").hidden = true; $("work").hidden = true; $("pick").hidden = true; $("advice").hidden = true;
+    showBoard(cfg.board); $("acts").innerHTML = ""; $("mix").hidden = true; $("work").hidden = $("work2").hidden = true; $("pick").hidden = true; $("advice").hidden = true;
     $("info").textContent = "Calcul " + ["du flop", "du turn", "de la river"][cfg.board.length - 3] + " en cours…";
     cur = null; lineTail = { wait: ["Flop", "Turn", "River"][cfg.board.length - 3] };
     newEngine().then(ex => {
@@ -1126,7 +1148,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     drawTable(v.pot, nd.c, nd.base || 0, nd.terminal || nd.chance ? -1 : nd.player);
     const mine = heroSide != null && heroIdx >= 0;
     if (nd.terminal || nd.chance) {
-      cur = null; drawLine(); $("acts").innerHTML = ""; $("mix").hidden = true; $("work").hidden = true;
+      cur = null; drawLine(); $("acts").innerHTML = ""; $("mix").hidden = true; $("work").hidden = $("work2").hidden = true;
       if (nd.terminal === 'fold') $("info").innerHTML = '<span class="who">' + who(nd.winner) + '</span>remporte le pot, son adversaire a foldé. Reviens en arrière avec le fil ci-dessus.';
       else if (nd.terminal) $("info").innerHTML = 'Showdown pour un pot de <b>' + fmt(v.pot) + ' bb</b>. Reviens en arrière avec le fil ci-dessus.';
       else if (nd.allin) $("info").innerHTML = 'Les deux joueurs sont à tapis pour un pot de <b>' + fmt(v.pot) + ' bb</b> : plus de décision, les cartes restantes sont distribuées.';
@@ -1138,7 +1160,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       }
       return;
     }
-    $("work").hidden = false; $("mix").hidden = false;
+    $("work").hidden = $("work2").hidden = false; $("mix").hidden = false;
     const p = nd.player, np = solver.n[p], nA = nd.actions.length, toCall = nd.c[1 - p] - nd.c[p];
     const me = mine && p === heroSide;
     $("info").innerHTML = '<span class="who">' + who(p) + (me ? ' · toi' : '') + '</span>' + (me ? 'À toi de parler ' : mine ? 'Ton adversaire parle ' : 'doit parler ') + ["au flop", "au turn", "à la river"][bnow.length - 3] + (toCall > 1e-4 ? ' · <b>' + fmt(toCall) + ' bb</b> à payer pour un pot de ' + fmt(v.pot) + ' bb (il faut gagner ' + Math.round(100 * toCall / (v.pot + toCall)) + ' % du temps)' : '');
@@ -1154,10 +1176,10 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       const x = heroIdx, rows = nd.actions.map((a, ai) => ({ ai, f: v.strat[ai * np + x], e: v.evAct[ai][x], label: a.label })).sort((u, w) => w.f - u.f);
       $("advice").innerHTML = '<h3>Ta main ' + heroTxt() + ' : ' + (rows[0].f >= 0.85 ? 'joue ' + rows[0].label : 'stratégie mixte, surtout ' + rows[0].label) + '</h3>' +
         rows.map((r, i) => '<div class="arow' + (i === 0 ? ' top' : '') + '"><i style="background:' + color(nd, r.ai) + '"></i><span>' + r.label + '</span><span>' + (100 * r.f).toFixed(0) + ' %</span><span>' + (r.e == null ? '–' : 'EV ' + r.e.toFixed(2)) + '</span></div>').join("") +
-        '<p>' + (v.reach[p][x] < 0.01 ? "Le solveur n'arrive presque jamais ici avec cette main : le conseil est moins fiable. " : "") + 'Clique ci-dessous l\'action que tu as jouée.</p>';
+        '<p>' + (v.reach[p][x] < 0.01 ? "Le solveur n'arrive presque jamais ici avec cette main : le conseil est moins fiable. " : "") + 'Clique l\'action que tu as jouée sur la ligne d\'actions.</p>';
       $("advice").hidden = false;
     } else if (mine) {
-      $("advice").innerHTML = '<h3>À ' + who(p) + ' de parler</h3><p>Clique ci-dessous l\'action que ton adversaire a jouée. Les pourcentages montrent ce que ferait sa range entière.</p>';
+      $("advice").innerHTML = '<h3>À ' + who(p) + ' de parler</h3><p>Clique sur la ligne d\'actions ce que ton adversaire a joué. Les pourcentages montrent ce que ferait sa range entière.</p>';
       $("advice").hidden = false;
     }
     const cells = Array.from({ length: 169 }, () => ({ cnt: 0, reach: 0, fr: new Array(nA).fill(0), hands: [] }));
@@ -1520,6 +1542,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       $("ptxt").innerHTML = (me ? "À toi de parler en " + SEATS[st.seat] + "." : "Qu'a fait " + SEATS[st.seat] + " ?") + adv;
     }
     $("st-l0").textContent = "EV " + names[0]; $("st-l1").textContent = "EV " + names[1];
+    $("ptxt").hidden = !!st.done;   // une fois au flop, la colonne « Flop » de la ligne dit déjà l'essentiel
     updateRanges(); drawBilan(); drawPreGrid(st);
     checkStale(); drawLine();
   }
@@ -1530,7 +1553,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     const st = !!solver && !running && solvedKey !== spotKey();
     if (st === staleNow) return;
     staleNow = st; $("stale").hidden = !st; $("nodepanel").hidden = st;
-    if (st) $("work").hidden = true; else render();
+    if (st) $("work").hidden = $("work2").hidden = true; else render();
     drawBilan();
   }
   // on réagit dès l'appui : si un champ de tapis vient d'être modifié, sa validation redessine la ligne et le clic serait perdu
