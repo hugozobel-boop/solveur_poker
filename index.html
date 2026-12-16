@@ -40,7 +40,7 @@ button,input,textarea{font:inherit;color:inherit}
 @media (max-width:920px){.cols{grid-template-columns:minmax(0,1fr)}}
 </style>
 <header class="top">
-  <h1>Solveur postflop heads-up<small>Tournoi 6-max, en jetons · version du 16/12 à 09 h 21</small></h1>
+  <h1>Solveur postflop heads-up<small>Tournoi 6-max, en jetons · version du 16/12 à 15 h 12</small></h1>
   <div class="stats" aria-live="polite">
     <div class="stat"><span>Itérations</span><b id="st-iter">0</b></div>
     <div class="stat"><span>Exploitabilité</span><b id="st-expl">…</b></div>
@@ -811,15 +811,20 @@ if (typeof module !== "undefined") module.exports = { pfSolve, pfResteal, pfPct,
 
 </script>
 <script>
-// ===== Lecture d'un historique de main Winamax (texte copié depuis le logiciel ou le fichier d'historique) =====
+// ===== Lecture d'un historique de main Winamax =====
+// Deux présentations sont acceptées : le fichier d'historique (« *** FLOP *** [Ks 8h 4d] ») et le texte copié depuis
+// le logiciel (« [b]FLOP[/b] » puis les cartes sur la ligne suivante, écrites « [JD] [8D] [QH] », le dix noté « 10 »).
 // Renvoie { bb, players:[{name, seat, stack}], order:[noms dans l'ordre de parole préflop], hero, heroCards:[c1,c2],
 //           antes, posted:{nom: mise}, preflop:[actions], flop:{cards, actions}, turn:{...}, river:{...} }
 // Une action : { name, type: fold|check|call|bet|raise, amount, to, allin }. Les montants sont en jetons.
 function parseWinamax(text) {
   const num = x => parseFloat(String(x).replace(/[€\s]/g, "").replace(",", "."));
-  const card = t => { const r = "23456789TJQKA".indexOf(t[0].toUpperCase()), s = "cdhs".indexOf(t[1].toLowerCase()); if (r < 0 || s < 0) throw new Error("Carte illisible : " + t); return r * 4 + s; };
-  const cards = t => (t.match(/[2-9TJQKA][cdhs]/gi) || []).map(card);
-  const lines = text.replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean);
+  const card = t => { const u = t.toUpperCase().replace("10", "T"), r = "23456789TJQKA".indexOf(u[0]), s = "CDHS".indexOf(u[1]); if (r < 0 || s < 0) throw new Error("Carte illisible : " + t); return r * 4 + s; };
+  const cards = t => (t.match(/(?:10|[2-9TJQKA])[cdhs]/gi) || []).map(card);
+  const raw = text.replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean), lines = [];
+  // une ligne qui ne contient que des cartes appartient à la ligne précédente
+  for (const l of raw) { if (lines.length && /^\[(?:10|[2-9TJQKA])[cdhs]/i.test(l)) lines[lines.length - 1] += " " + l; else lines.push(l); }
+  const sec = l => { const m = /^(?:\*\*\*|\[b\])\s*(ANTE\/BLINDS|PRE-?FLOP|FLOP|TURN|RIVER|SHOW ?DOWN|SUMMARY)\s*(?:\*\*\*|\[\/b\])\s*(.*)$/i.exec(l); return m ? [m[1].toUpperCase().replace(/[- ]/g, ""), m[2]] : null; };
   const start = lines.findIndex(l => /^Winamax Poker/i.test(l));
   if (start < 0) throw new Error("Je ne reconnais pas un historique Winamax : la première ligne doit commencer par « Winamax Poker ».");
   const head = lines[start];
@@ -836,17 +841,22 @@ function parseWinamax(text) {
     if (/^Winamax Poker/i.test(l)) break;   // main suivante collée à la suite
     let m;
     if ((m = /^Table: .*Seat #(\d+) is the button/i.exec(l))) { button = +m[1]; continue; }
-    if (/^\*\*\* ANTE\/BLINDS \*\*\*/i.test(l)) { section = "blinds"; continue; }
-    if (/^\*\*\* PRE-?FLOP \*\*\*/i.test(l)) { section = "preflop"; continue; }
-    if ((m = /^\*\*\* FLOP \*\*\*\s*\[([^\]]+)\]/i.exec(l))) { section = "flop"; h.flop = { cards: cards(m[1]), actions: [] }; continue; }
-    if ((m = /^\*\*\* TURN \*\*\*.*\[([^\]]+)\]\s*$/i.exec(l))) { section = "turn"; h.turn = { cards: cards(m[1]), actions: [] }; continue; }
-    if ((m = /^\*\*\* RIVER \*\*\*.*\[([^\]]+)\]\s*$/i.exec(l))) { section = "river"; h.river = { cards: cards(m[1]), actions: [] }; continue; }
-    if (/^\*\*\* (SHOW ?DOWN|SUMMARY)/i.test(l)) break;
+    const sc = sec(l);
+    if (sc) {
+      const k = sc[0], cs = cards(sc[1]);
+      if (k === "ANTE/BLINDS") section = "blinds";
+      else if (k === "PREFLOP") section = "preflop";
+      else if (k === "FLOP") { section = "flop"; h.flop = { cards: cs.slice(0, 3), actions: [] }; }
+      else if (k === "TURN") { section = "turn"; h.turn = { cards: cs.slice(-1), actions: [] }; }
+      else if (k === "RIVER") { section = "river"; h.river = { cards: cs.slice(-1), actions: [] }; }
+      else break;   // abattage ou résumé : la suite ne sert pas
+      continue;
+    }
+    if ((m = /^Dealt to (.+?)\s*((?:\[[^\]]*\]\s*)+)$/i.exec(l))) { h.hero = m[1]; h.heroCards = cards(m[2]); continue; }
     if (section === "seats") {
       if ((m = /^Seat (\d+): (.*) \(([\d.,]+)/.exec(l))) h.players.push({ seat: +m[1], name: m[2], stack: num(m[3]) });
       continue;
     }
-    if ((m = /^Dealt to (.+) \[([^\]]+)\]/i.exec(l))) { h.hero = m[1]; h.heroCards = cards(m[2]); continue; }
     const name = byName().find(n => l.startsWith(n + " "));
     if (!name) continue;
     const rest = l.slice(name.length + 1);
@@ -866,6 +876,7 @@ function parseWinamax(text) {
     a.name = name; a.allin = allin;
     (section === "preflop" ? h.preflop : h[section].actions).push(a);
   }
+  if (h.flop && h.flop.cards.length !== 3) h.flop = null;
   if (h.players.length < 2) throw new Error("Je ne trouve pas les lignes « Seat N: joueur (tapis) » de l'historique.");
   if (h.players.length > 6) throw new Error("Cette main se joue à plus de 6 joueurs : l'outil ne gère que le 6-max.");
   if (!h.hero || !h.heroCards || h.heroCards.length !== 2) throw new Error("Je ne trouve pas la ligne « Dealt to ... [cartes] » avec tes deux cartes.");
@@ -1067,7 +1078,9 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     if (running || !solver) return;
     const v = solver.view(path.map(x => x.v)), nb = rootBoard.length;
     if (!v.node.chance || v.node.allin) return;
-    const ranges = [0, 1].map(p => { const m = new Map(); solver.hands[p].forEach((h, x) => { const w = v.reach[p][x]; if (w > 1e-4 && h.a !== c && h.b !== c) m.set(Math.max(h.a, h.b) * 52 + Math.min(h.a, h.b), Math.min(1, w)); }); return m; });
+    // si un joueur a pris une action que le solveur ne joue presque jamais, on garde toute sa range d'avant cette action
+    const reachOf = p => { let i = -1; path.forEach((x, k) => { if (x.rare && x.p === p) i = k; }); return i < 0 ? v.reach[p] : solver.view(path.slice(0, i).map(x => x.v)).reach[p]; };
+    const ranges = [0, 1].map(p => { const m = new Map(), rc = reachOf(p); solver.hands[p].forEach((h, x) => { const w = rc[x]; if (w > 1e-4 && h.a !== c && h.b !== c) m.set(Math.max(h.a, h.b) * 52 + Math.min(h.a, h.b), Math.min(1, w)); }); return m; });
     if (heroSide != null && !(ranges[heroSide].get(heroKey()) >= 0.02)) ranges[heroSide].set(heroKey(), 0.02);
     if (!ranges[0].size || !ranges[1].size) { $("info").textContent = "Une des ranges est vide à ce point de l'arbre : impossible de continuer sur cette ligne."; return; }
     let cfg;
@@ -1100,9 +1113,9 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     if (cur.me) {
       const evs = cur.nd.actions.map((_, i) => cur.v.evAct[i][heroIdx]); let bi = 0;
       evs.forEach((e, i) => { if (e != null && (evs[bi] == null || e > evs[bi])) bi = i; });
-      decisions.push({ stage: stages.length, len: path.length, street: cur.street, played: a.label, f: cur.v.strat[ai * cur.np + heroIdx], evPlayed: evs[ai], evBest: evs[bi], best: cur.nd.actions[bi].label, pot: cur.pot });
+      decisions.push({ stage: stages.length, len: path.length, unsure: path.some(x => x.rare), street: cur.street, played: a.label, f: cur.v.strat[ai * cur.np + heroIdx], evPlayed: evs[ai], evBest: evs[bi], best: cur.nd.actions[bi].label, pot: cur.pot });
     }
-    path.push({ v: ai, label: who(cur.p) + " " + a.label, who: who(cur.p), me: cur.me, opts: cur.nd.actions.map((x, k) => ({ label: x.label, pct: cur.pct[k], col: color(cur.nd, k) })) });
+    path.push({ v: ai, p: cur.p, rare: cur.pct[ai] < 2, label: who(cur.p) + " " + a.label, who: who(cur.p), me: cur.me, opts: cur.nd.actions.map((x, k) => ({ label: x.label, pct: cur.pct[k], col: color(cur.nd, k) })) });
   }
   // rejoue automatiquement les actions d'une main importée, tant qu'elles existent dans l'arbre
   function replayStep() {
@@ -1176,7 +1189,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       const x = heroIdx, rows = nd.actions.map((a, ai) => ({ ai, f: v.strat[ai * np + x], e: v.evAct[ai][x], label: a.label })).sort((u, w) => w.f - u.f);
       $("advice").innerHTML = '<h3>Ta main ' + heroTxt() + ' : ' + (rows[0].f >= 0.85 ? 'joue ' + rows[0].label : 'stratégie mixte, surtout ' + rows[0].label) + '</h3>' +
         rows.map((r, i) => '<div class="arow' + (i === 0 ? ' top' : '') + '"><i style="background:' + color(nd, r.ai) + '"></i><span>' + r.label + '</span><span>' + (100 * r.f).toFixed(0) + ' %</span><span>' + (r.e == null ? '–' : 'EV ' + r.e.toFixed(2)) + '</span></div>').join("") +
-        '<p>' + (v.reach[p][x] < 0.01 ? "Le solveur n'arrive presque jamais ici avec cette main : le conseil est moins fiable. " : "") + 'Clique l\'action que tu as jouée sur la ligne d\'actions.</p>';
+        '<p>' + (path.some(q => q.rare) ? "<b>Attention :</b> une action jouée juste avant sur cette street n'est presque jamais choisie par le solveur. Il n'a donc pas vraiment étudié cette situation et le conseil ci-dessus n'est pas fiable. " : v.reach[p][x] < 0.01 ? "Le solveur n'arrive presque jamais ici avec cette main : le conseil est moins fiable. " : "") + 'Clique l\'action que tu as jouée sur la ligne d\'actions.</p>';
       $("advice").hidden = false;
     } else if (mine) {
       $("advice").innerHTML = '<h3>À ' + who(p) + ' de parler</h3><p>Clique sur la ligne d\'actions ce que ton adversaire a joué. Les pourcentages montrent ce que ferait sa range entière.</p>';
@@ -1218,7 +1231,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     if (live) stages.map((st, i) => ({ path: st.path, card: st.card, nb: st.rootBoard.length, i })).concat([{ path, card: curCard, nb: rootBoard.length, i: stages.length }])
       .forEach(st => { if (st.card) steps.push({ card: st.card }); st.path.forEach((x, k) => steps.push({ street: st.nb - 3, label: x.label, d: decisions.find(d => d.stage === st.i && d.len === k) })); });
     $("bilan").hidden = !pre.length && !steps.length; if ($("bilan").hidden) return;
-    let lost = 0, worst = null, nDec = 0, offChart = false, h = "";
+    let lost = 0, worst = null, nDec = 0, nUnsure = 0, offChart = false, h = "";
     for (const d of pre) {
       const ok = d.f >= 0.5, mid = d.f >= 0.1; if (!mid) offChart = true;
       h += '<div class="brow"><i style="background:' + dot(ok ? 0 : mid ? 0.01 : 1) + '"></i><span>Préflop</span><span><b>Toi</b> · ' + d.played + '</span><span>' + (ok ? "Conforme" : mid ? "Possible, peu fréquent" : "Hors range") + " : " + (d.nash ? "l'équilibre push/fold" : "les charts") + " le joue" + (d.nash ? " " : "nt ") + (100 * d.f).toFixed(0) + ' % du temps</span><span>–</span></div>';
@@ -1227,6 +1240,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       if (x.card) { h += '<div class="brow sep"><i></i><span></span><span>' + x.card + '</span><span></span><span></span></div>'; continue; }
       const st = ["Flop", "Turn", "River"][x.street], d = x.d;
       if (!d) { h += '<div class="brow opp"><i></i><span>' + st + '</span><span>' + x.label + '</span><span></span><span></span></div>'; continue; }
+      if (d.unsure) { nUnsure++; h += '<div class="brow"><i style="background:var(--muted)"></i><span>' + st + '</span><span><b>Toi</b> · ' + d.played + '</span><span>Non évalué : une action très rare pour le solveur a précédé sur cette street, son conseil n\'est plus fiable</span><span>–</span></div>'; continue; }
       const loss = d.evBest != null && d.evPlayed != null ? Math.max(0, d.evBest - d.evPlayed) : 0, rel = loss / d.pot; lost += loss; nDec++;
       if (!worst || rel > worst.rel) worst = { rel, st, d, loss };
       const word = rel < 0.005 ? (d.f >= 0.1 ? "Bien joué" : "Inhabituel, mais sans coût") : rel < 0.03 ? "Imprécis" : "Erreur";
@@ -1237,11 +1251,13 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     const over = (pres && pres.end) || (live && handOver);
     let verdict = "Main en cours", color = "var(--muted)", text = "Le bilan se complète à chaque action. L'avis d'ensemble arrive à la fin de la main.";
     if (over) {
-      if (!nDec) { verdict = offChart ? "Préflop à revoir" : "Rien à signaler"; color = dot(offChart ? 1 : 0); text = offChart ? "Ton action préflop sort des ranges de référence. Il n'y a pas eu de décision après le flop." : "Ton préflop est conforme et il n'y a pas eu de décision après le flop."; }
+      if (!nDec && nUnsure) { verdict = "Non évalué"; color = "var(--muted)"; text = "Aucune décision après le flop n'a pu être évaluée de façon fiable."; }
+      else if (!nDec) { verdict = offChart ? "Préflop à revoir" : "Rien à signaler"; color = dot(offChart ? 1 : 0); text = offChart ? "Ton action préflop sort des ranges de référence. Il n'y a pas eu de décision après le flop." : "Ton préflop est conforme et il n'y a pas eu de décision après le flop."; }
       else if (worst.rel >= 0.03) { verdict = "Une erreur à corriger"; color = dot(1); text = "Au " + worst.st.toLowerCase() + ", " + worst.d.played + " t'a coûté " + worst.loss.toFixed(2) + " bb : le solveur préférait " + worst.d.best + ". Total perdu après le flop : " + lost.toFixed(2) + " bb."; }
       else if (worst.rel >= 0.005) { verdict = "Correct, avec une imprécision"; color = dot(0.01); text = "Rien de grave : " + lost.toFixed(2) + " bb perdus en tout après le flop, surtout au " + worst.st.toLowerCase() + " où le solveur préférait " + worst.d.best + "."; }
       else { verdict = "Bien joué"; color = dot(0); text = "Tes " + nDec + " décision" + (nDec > 1 ? "s" : "") + " après le flop sont conformes au solveur (" + lost.toFixed(2) + " bb d'écart)."; }
       if (nDec && offChart) text += " Ton entrée dans le coup au préflop sort en revanche des ranges de référence.";
+      if (nUnsure) text += " " + nUnsure + " décision" + (nUnsure > 1 ? "s n'ont" : " n'a") + " pas pu être évaluée" + (nUnsure > 1 ? "s" : "") + " : ton adversaire ou toi avez joué une action que le solveur ne choisit presque jamais, souvent une taille de mise qu'il n'utilise pas.";
     }
     $("bilan-head").innerHTML = '<i style="background:' + color + '"></i><b>' + verdict + '</b>';
     $("bilan-sum").textContent = text + (over ? " Vert : conforme. Orange : écart léger. Rouge : plus de 3 % du pot perdu." : "");
