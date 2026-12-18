@@ -40,7 +40,7 @@ button,input,textarea{font:inherit;color:inherit}
 @media (max-width:920px){.cols{grid-template-columns:minmax(0,1fr)}}
 </style>
 <header class="top">
-  <h1>Solveur postflop heads-up<small>Tournoi 6-max, en jetons · version du 16/12 à 17 h 12</small></h1>
+  <h1>Solveur postflop heads-up<small>Tournoi 6-max, en jetons · version du 17/12 à 20 h 45</small></h1>
   <div class="stats" aria-live="polite">
     <div class="stat"><span>Itérations</span><b id="st-iter">0</b></div>
     <div class="stat"><span>Exploitabilité</span><b id="st-expl">…</b></div>
@@ -80,6 +80,12 @@ button,input,textarea{font:inherit;color:inherit}
       <span class="sp"></span>
       <span class="chips"><button type="button" class="btn" id="r-undo">Annuler la dernière</button><button type="button" class="btn" id="r-reset">Recommencer</button></span>
     </div>
+    <div class="rctl" style="margin-bottom:10px;align-items:center;gap:8px 12px">
+      <span class="note" id="my-status" style="flex:1;min-width:220px"></span>
+      <label style="width:auto;display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="my-on" style="width:auto"> Utiliser mes ranges</label>
+      <span class="chips"><button type="button" class="btn" id="my-load">Importer mes ranges</button><button type="button" class="btn" id="my-clear" hidden>Retirer</button></span>
+      <input type="file" id="my-file" accept=".json,application/json" hidden>
+    </div>
     <div class="pline" id="rline"></div>
     <p class="ptxt" id="rtxt" style="margin-top:8px"></p>
   </div>
@@ -92,7 +98,7 @@ button,input,textarea{font:inherit;color:inherit}
       <h2 class="ttl" style="margin-bottom:6px">Les mains, option par option</h2>
       <div id="r-lists"></div>
       <p class="note" id="r-src" style="margin-top:10px"></p>
-      <p class="note" style="margin-top:8px">Tournoi 6-max en jetons, ante de 1 bb. Sources : à 75 bb et plus, ranges main par main de Leakproof (a-hanamoto, CC BY 4.0, 6-max 100 bb sans ante) ; en dessous, largeurs de SolvePoker (CC BY 4.0) et ThinkGTO, et fréquences de call de tournoi publiées par Poker Academy (40 bb, ante de 1 bb). Les squeezes, surcalls et 4-bets à froid sont des estimations dérivées des ranges à deux joueurs, pas des solutions.</p>
+      <p class="note" style="margin-top:8px">Tournoi 6-max en jetons, ante de 1 bb. Pourcentages par spot adaptés de solutions de tournoi chip EV étudiées sur GTO Wizard (20, 40, 60 et 100 bb), complétés par Poker Academy, BBZ, ThinkGTO et GTO Preflop pour les petits tapis. Le choix des mains à l'intérieur de chaque pourcentage est estimé. Les squeezes, surcalls et 4-bets à froid sont des estimations dérivées des ranges à deux joueurs, pas des solutions.</p>
     </section>
   </div>
 </section>
@@ -895,9 +901,6 @@ function pfResteal(S, ante, o, j, openW, open, iters, extra) {
 function pfPct(r) { pfInit(); let s = 0; for (let k = 0; k < 169; k++) s += r[k] * PF_N[k]; return 100 * s / 1326; }
 if (typeof module !== "undefined") module.exports = { pfSolve, pfResteal, pfPct, pfInit, PF_SEATS };
 
-// Leakproof preflop ranges 6max-100bb-norake 1.0.0, a-hanamoto, CC BY 4.0 (github.com/a-hanamoto/leakproof-preflop-ranges). Table convertie : p présence, c call, r relance, en douzièmes.
-const LEAK = {"open|UTG":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccccccccccccccccc9000000ccccc00000000ccccc00000000cc00c0000000060000c0000000000000c0000000000000c0000000000000c00000000000006000000000000020000000000000200000000000002"},"open|HJ":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccccccccccccccccccc90000cccccc0000000ccccc00000000cc90c60000000c3000c0000000c00000c0000009000000c0000000000000c0000000000000c000000000000040000000000000200000000000002"},"open|CO":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccccccccccccccccccccc330cccccc9000000cccccc0000000ccc3cc0000000cc000c0000000c00000c000000c000000c00000c0000000c0000900000000c0006000000000a0030000000000203000000000002"},"open|BTN":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"cccccccccccccccccccccccccccccccccccccc6cccccccccc000cccccccc00000cccccccc00000cc6000c900000cc00000c00000cc000000c0000c30000000c000c000000000c00c0000000000c0c00000000000c"},"open|SB":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccccccccccccccccccccccccccccccccccc63ccccccccc3000cccccccc00000cccccccc00000ccc000cc00000cc00000c00000cc000000c0000cc0000000c000c600000000c00c0000000000c0c00000000000a"},"vs|BB|SB":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"00000000c99cc0000ccccccccc000cccccccccc0cc0ccccccc990ccc0ccccc9cc0cccc0ccccccc3cc0cc0cccccc60000cc0ccccccc0000cc0cccccc00000030ccccc000000008ccc3000000000cc000000000000c","r":"cccccccc03300cccc000000000ccc0000000000c00c000000033c000c00000300c0000c0000000900c00c0000006cccc00c0000000000000c0000000000000c00000000000004000900000000000cc00000000000"},"v3|SB|BB":{"p":"ccccccccccccccccccccccccccccccccccccc63ccccccccc3000cccccccc00000cccccccc00000ccc000cc00000cc00000c00000cc000000c0000cc0000000c000c600000000c00c0000000000c0c00000000000a","c":"0000cccccc3cc00c63ccc93000060cccc00000009c0ccc00000036000cc000000c00000c000000900000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000004","r":"cccc000000900cc06900000000c6c0000000000c30c0000000009333c0000000000000c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002"},"vs|SB|BTN":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccccc909630ccccc60000000ccccc90000000c96cc30000000c000c3000000090000c0000000000000c0000000000000c0000000000000c0000000000000c000000000000020000000000000000000000000000"},"vs|BB|BTN":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"00000ccccc9cc0009ccccccccc0c0ccccccc6c93cc0ccccccccccccc0cccc9c00cccc00cccc000cc00c00ccc3003c000000cc900cc000000ccc00000000000ccc0c000000000cccc0000000000cc000000000000c","r":"ccccc00000300ccc3000000000c0c0000000603900c0000000000000c000030000000cc0000000000000c0000009000000c000000000000000000c90000000000000000000000000000000000000c000000000000"},"v3|BTN|BB":{"p":"cccccccccccccccccccccccccccccccccccccc6cccccccccc000cccccccc00000cccccccc00000cc6000c900000cc00000c00000cc000000c0000c30000000c000c000000000c00c0000000000c0c00000000000c","c":"000ccccc033000000cc00000009306c30000000c000c00000000c00000000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000200000000000000","r":"ccc0000000000cccc00300000039c6000000000000c0000000000000c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000800000000000000"},"v3|BTN|SB":{"p":"cccccccccccccccccccccccccccccccccccccc6cccccccccc000cccccccc00000cccccccc00000cc6000c900000cc00000c00000cc000000c0000c30000000c000c000000000c00c0000000000c0c00000000000c","c":"000ccc630630000c03900000000c00000000000c00030000000060000000000000000080000000000000c0000000000000c0000000000000c0000000000000c0000000000000a0000000000000c00000000000000","r":"ccc0006900000cc0c900000000c0cc900000000000c9000000006000c0000000000000400000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000"},"vs|BTN|CO":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"00000666060300003c00000000030c30000000033c2c00000000090000000000000000a0000000000000a0000000000000600000000000002000000000000020000000000000a0000000000000000000000000000","r":"ccccc66603633ccc90cc000000c9c09c0000000960a000000000c000c0000000090000200000000000002000000000000060000000000000a0000000000000a000000000000020000000000000000000000000000"},"vs|SB|CO":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"cccccc6003000ccccc00000000cccc900000000c30c6000000006000c0000000000000c0000000000000c0000000000000c0000000000000000000000000000000000000000000000000000000000000000000000"},"vs|BB|CO":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0006ccccccccc000c9ccc3cccc6c0cccccccccccc309ccccc000ccc90cccc0000cccc00ccc00009000006ccc000c000000ccc00090000000ccc00300000000ccc00000000000cc000000000000c0000000000000c","r":"ccc6000000000ccc030009000060c0000000000009c3000000000003c0000000000006c00000003000006000000000000000000000000000000006000000000000600000000000030000000000003000000000000"},"v3|CO|BB":{"p":"ccccccccccccccccccccccc330cccccc9000000cccccc0000000ccc3cc0000000cc000c0000000c00000c000000c000000c00000c0000000c0000900000000c0006000000000a0030000000000203000000000002","c":"00cccc30030000099000000000900c00000000060080000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000000000000000000000000000000000000000000000000","r":"cc00000000000cc33c9000000030c00000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|CO|SB":{"p":"ccccccccccccccccccccccc330cccccc9000000cccccc0000000ccc3cc0000000cc000c0000000c00000c000000c000000c00000c0000000c0000900000000c0006000000000a0030000000000203000000000002","c":"00cc93000000000900000000003900000000000c000000000000000020000000000000c0000000000000c0000000000000c0000000000000c0000000000000c000000000000000000000000000000000000000000","r":"cc00360006330cc3630000000090c0000000000000c0000000000000a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|CO|BTN":{"p":"ccccccccccccccccccccccc330cccccc9000000cccccc0000000ccc3cc0000000cc000c0000000c00000c000000c000000c00000c0000000c0000900000000c0006000000000a0030000000000203000000000002","c":"000ccc0cc633000360c0000000090cc00000000c000c000000000000ac000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000a","r":"ccc000c000000cc96c00000000c3c0000000000030c000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"vs|CO|HJ":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccc33000000ccccc60000000cccc000000000c00c0000000009000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000000000000000000000000000000000000000000000000"},"vs|BTN|HJ":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000303000000ccc0000000034cc0000000003c0c0000000009006c000000000000c0000000000000c0000000000000c00000000000000000000000000080000000000000c0000000000000000000000000000","r":"ccccccc606630ccc0003330000c980030000000c60c000000000c00060000000000000000000000000000000000000000000000000000000c00000000000004000000000000000000000000000000000000000000"},"vs|SB|HJ":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccc00006300ccccc00000000cccc300000000c30c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000000000000000000000000000000000000000000000000"},"vs|BB|HJ":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"000cccccc3ccc003cccc9ccc9c6c0cc0cccccc6ccc0ccccccccccccc0ccccccccccccc0cccccccc600cccccccccc3000ccccccccc000000ccccccc0000000cccccc000000000cccc0000000000cc000000000000c","r":"ccc0000009000cc9000030003060c00c0000006000c0000000000000c0000000000000c0000000060000000000009000000000000000000000000000000000000000000000000000000000000000c000000000000"},"v3|HJ|BB":{"p":"ccccccccccccccccccccc90000cccccc0000000ccccc00000000cc90c60000000c3000c0000000c00000c0000009000000c0000000000000c0000000000000c000000000000040000000000000200000000000002","c":"00cccc960000000c03000000003020000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000008000000000000000000000000000000000000000000","r":"cc00000003300cc0c90000000090a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|HJ|SB":{"p":"ccccccccccccccccccccc90000cccccc0000000ccccc00000000cc90c60000000c3000c0000000c00000c0000009000000c0000000000000c0000000000000c000000000000040000000000000200000000000002","c":"00cc30000000000000000000000600000000000000a000000000000060000000000000c0000000000000c0000000000000c0000000000000c00000000000000000000000000000000000000000000000000000000","r":"cc009c0000000ccccc00000000c0c00000000000002000000000000060000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|HJ|BTN":{"p":"ccccccccccccccccccccc90000cccccc0000000ccccc00000000cc90c60000000c3000c0000000c00000c0000009000000c0000000000000c0000000000000c000000000000040000000000000200000000000002","c":"000cc3000000000c0000000000060cc00000000c000c000000000000cc000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c","r":"ccc009c000000cc0ccc3000000c6c0000000000000c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|HJ|CO":{"p":"ccccccccccccccccccccc90000cccccc0000000ccccc00000000cc90c60000000c3000c0000000c00000c0000009000000c0000000000000c0000000000000c000000000000040000000000000200000000000002","c":"003ccc000000000c3000000000090cc00000000c000c0000000000000c000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000000","r":"cc90000003000cc09c30000000c3c0000000000000c0000000000000c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"vs|HJ|UTG":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccc00003000ccccc30000000ccc0000000000c00c0000000000000c0000000000000c0000000000000c0000000000000a0000000000000000000000000000000000000000000000000000000000000000000000"},"vs|CO|UTG":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"ccccc00000000ccccc00000000ccc0000000000c00c0000000000000c0000000000000c0000000000000c0000000000000a0000000000000200000000000000000000000000000000000000000000000000000000"},"vs|BTN|UTG":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0003360000000000c000000000062c9000000000600c0000000066000c000000000000c00000000000006000000000000080000000000000c0000000000000c0000000000000c0000000000000000000000000000","r":"ccc996c309630ccc0cc6660000c6a0300000000c00c0000000003000c0000000000000000000000000006000000000000040000000000000000000000000000000000000000000000000000000000000000000000"},"vs|SB|UTG":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":"cccc333000000cccc300000000cccc000000000330c0000000000000c0000000000000c0000000000000c000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"vs|BB|UTG":{"p":"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","c":"000cccccccccc00c9009c99c63cc0ccccccccccccc0ccccccccccccc8cccccccccccccacccccccc000cccccccccc0000ccccccccc0000000cccccc00000000ccccc000000000cccc0000000000cc300000000000c","r":"ccc0000000000cc03cc303306900c0000000000000c000000000000040000000000000200000000600000000000030000000000000000000000000000000000000000000000000000000000000009000000000000"},"v3|UTG|BB":{"p":"ccccccccccccccccccc9000000ccccc00000000ccccc00000000cc00c0000000060000c0000000000000c0000000000000c0000000000000c00000000000006000000000000020000000000000200000000000002","c":"00ccc6000300000c600000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000000000000000000000000000000000000000000000000","r":"cc00003300300cc0600000000060000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|UTG|SB":{"p":"ccccccccccccccccccc9000000ccccc00000000ccccc00000000cc00c0000000060000c0000000000000c0000000000000c0000000000000c00000000000006000000000000020000000000000200000000000002","c":"00c030000000000c00000000000060000000000000a0000000000000a0000000000000c0000000000000c0000000000000c0000000000000000000000000000000000000000000000000000000000000000000000","r":"cc0c900003300cc00000000000c0600000000000002000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|UTG|BTN":{"p":"ccccccccccccccccccc9000000ccccc00000000ccccc00000000cc00c0000000060000c0000000000000c0000000000000c0000000000000c00000000000006000000000000020000000000000200000000000002","c":"00cccc600000000c00000000003c0c000000000c000c000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c","r":"cc00000000000cc0cc9000000090c0000000000000c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|UTG|CO":{"p":"ccccccccccccccccccc9000000ccccc00000000ccccc00000000cc00c0000000060000c0000000000000c0000000000000c0000000000000c00000000000006000000000000020000000000000200000000000002","c":"00ccc0000000000c6000000000900c0000000000000c00000000000020000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000000","r":"cc00000000000cc06c0000000030c0000000000000c0000000000000a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},"v3|UTG|HJ":{"p":"ccccccccccccccccccc9000000ccccc00000000ccccc00000000cc00c0000000060000c0000000000000c0000000000000c0000000000000c00000000000006000000000000020000000000000200000000000002","c":"00ccc0000000000c9000000000c0030000000000000c000000000000a0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c0000000000000c00000000000000","r":"cc00000003000cc03c0000000000c0000000000000c000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"}};
-
 </script>
 <script>
 // ===== Lecture d'un historique de main Winamax =====
@@ -1438,7 +1441,8 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   // ----- Préflop siège par siège : ranges approximatives par rôle -----
   const R = {
     rfi: ["55+,A2s+,K8s+,Q9s+,J9s+,T9s,98s,87s,76s,65s,AJo+,KQo",
-      "44+,A2s+,K6s+,Q9s+,J9s+,T8s+,98s,87s,76s,65s,ATo+,KJo+,QJo",
+      "44+,A2s+,K7s+,Q9s+,J9s+,T8s+,98s,87s,76s,65s,ATo+,KJo+,QJo",
+      "22+,A2s+,K7s+,Q8s+,J8s+,T8s+,98s,87s,76s,65s,ATo+,KTo+,QTo+,JTo",   // forme d'une ouverture de premier de parole à 50 bb (environ 24 %) : petites paires et grosses dépareillées avant les petits rois assortis
       "22+,A2s+,K5s+,Q8s+,J8s+,T7s+,97s+,86s+,75s+,65s,54s,ATo+,KTo+,QTo+,JTo",
       "22+,A2s+,K2s+,Q4s+,J6s+,T6s+,96s+,85s+,75s+,64s+,54s,A4o+,K8o+,Q9o+,J9o+,T8o+,98o",
       "22+,A2s+,K4s+,Q6s+,J7s+,T7s+,96s+,86s+,75s+,65s,54s,A7o+,K9o+,Q9o+,J9o+,T9o"],
@@ -1448,6 +1452,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       "99-22,TT:0.5,AJs-A2s,KQs-K2s,QJs-Q2s,JTs-J4s,T9s-T6s,98s-95s,87s-84s,76s-74s,65s-63s,54s-53s,43s,AJo-A4o,KQo-K8o,QJo-Q9o,JTo-J9o,T9o-T8o,98o,87o",
       "TT-22,AJs-A2s,KQs-K2s,QJs-Q4s,JTs-J6s,T9s-T6s,98s-96s,87s-85s,76s-74s,65s-64s,54s,43s,AJo-A2o,KQo-K7o,QJo-Q8o,JTo-J8o,T9o-T8o,98o,87o"],
     sbCall: "TT-66,AJs-ATs,KQs-KJs,QJs,JTs:0.5",
+    sbCall2: "22+,A2s+,K2s+,Q5s+,J7s+,T7s+,97s+,86s+,76s,65s,54s,KQo,KJo,QJo,AJo,ATo,KTo,QTo,JTo",
     flatEarly: "JJ-55,AQs-ATs,KQs-KTs,QJs-QTs,JTs,T9s,98s,AQo:0.5",
     flatLate: "TT-44,AJs-A8s,A5s-A4s,KQs-K9s,QJs-Q9s,JTs-J9s,T9s,98s,87s,76s,AQo:0.5,AJo:0.5,KQo:0.5",
     tbEarly: "QQ+,JJ:0.5,AKs,AQs:0.5,A5s:0.5,KQs:0.3,AKo",
@@ -1466,7 +1471,6 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   // Avec ante : largeurs d'ouverture chipEV de tournoi à 20 et 40 bb (GTO Ranges+, publiées par ThinkGTO) ; le reste est estimé.
   const DEPTHS = [12, 20, 30, 50, 100, 200];
   const W_RFI = [[15.5, 18.0, 22.8, 31.3, 54.6], [19.2, 22.0, 26.1, 32.7, 51.0], [19.5, 23.1, 29.0, 37.3, 47.1], [17.2, 22.4, 28.4, 41.6, 45.0], [16.8, 20.9, 27.7, 43.4, 38.1], [16.1, 20.4, 27.7, 46.0, 36.2]];
-  const ANTE_RFI = { 20: [22.4, 26.0, 31.9, 41.6], 40: [23.6, 28.5, 36.9, 52.0] };
   const W_DEF = {   // [3-bet %, call %] à chaque profondeur
     BBvBTN: [[22.3, 20.8], [18.7, 31.6], [16.4, 28.4], [14.4, 25.9], [14.3, 25.7], [13.1, 28.7]],
     SBvBTN: [[17.5, 0.1], [17.3, 0.1], [15.4, 0.7], [13.7, 2.6], [15.0, 0.9], [14.7, 1.2]],
@@ -1483,18 +1487,47 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   }
   const anteOn = () => $("ante").checked;
   // % d'ouverture de la position o (0 UTG .. 4 SB)
+  // Largeur d'ouverture en tournoi avec ante, de UTG à BTN, par profondeur. Repères : pourcentages globaux relevés sur des solutions de tournoi
+  // chip EV à 20, 40, 60 et 100 bb (table à 8 joueurs, deux premiers sièges foldés) ; le reste est interpolé.
+  const ANTE_W = { 20: [22, 25.9, 31.8, 41.4], 30: [23.4, 27.6, 35, 47.5], 40: [24.3, 28.8, 38.1, 52], 50: [23.7, 28.5, 37.5, 53.2], 60: [23, 28.1, 37, 54.3], 70: [23, 28.2, 37, 54.3], 100: [23.2, 28.5, 37.1, 54.4] };
   function rfiPct(o) {
     const d = depthNow(), base = interp(W_RFI, d, o);
     if (!anteOn()) return base;
     if (o === 4) return Math.min(70, base * 1.1);
-    const f20 = ANTE_RFI[20][o] / interp(W_RFI, 20, o), f40 = ANTE_RFI[40][o] / interp(W_RFI, 40, o), t = Math.max(0, Math.min(1, (d - 20) / 20));
-    return base * (f20 + (f40 - f20) * t);
+    if (d < 20) return ANTE_W[20][o] * (d < 10 ? 1 + 0.17 * Math.min(1, (10 - d) / 2) : 1);   // sous 10 bb on rejoint les largeurs du calcul tapis ou fold
+    const ks = [20, 30, 40, 50, 60, 70, 100]; let a = 20, b = 100; for (const k of ks) if (k <= d) a = k; for (const k of ks.slice().reverse()) if (k >= d) b = k; if (d >= 100) a = b = 100;
+    return a === b ? ANTE_W[a][o] : ANTE_W[a][o] + (ANTE_W[b][o] - ANTE_W[a][o]) * (d - a) / (b - a);
   }
-  // Calls en tournoi avec ante de 1 bb à 40 bb. Publiés (Poker Academy, 9 joueurs, chip EV) : BB face à BTN 61,4 %, face à une
-  // ouverture de début de parole 45,1 %, face à SB 52,3 % ; SB face à CO 14,4 %, face à BTN 11,6 % ; BTN face à CO 15,1 %.
-  // Les autres cases sont interpolées entre ces repères.
-  const BB_CALL = [50, 53, 57, 61.4, 52.3], SB_CALL = [12, 13, 14.4, 11.6];
-  const flatDepth = d => d <= 15 ? 0.3 : d <= 20 ? 0.5 : d <= 40 ? 0.5 + 0.5 * (d - 20) / 20 : 1;   // moins de calls quand le tapis rétrécit : le 3-bet à tapis prend le relais
+  // Défense des blindes en tournoi avec ante de 1 bb : [call %, petit 3-bet %, tapis %] face à UTG, HJ, CO, BTN, SB, par profondeur.
+  // Publié (solutions chip EV à 9 joueurs de Poker Academy, et BBZ pour BTN à 20 et 30 bb) :
+  //   15 bb BTN ; 20 bb BTN et SB ; 25 bb début de parole, HJ, BTN, SB ; 30 bb BTN et SB ; 40 bb début de parole, BTN, SB.
+  // Les autres cases sont interpolées entre ces repères (UTG à 6 joueurs placé entre « début de parole » et HJ à 9 joueurs).
+  const BB_DEF = {
+    15: [[62, 0, 9], [63, 0, 11.5], [63.5, 0, 14], [62, 0, 16.5], [52, 0, 17]],
+    20: [[68.3, 3.1, 7.2], [69, 3.3, 9.3], [70.4, 3.8, 11.2], [69.3, 5.3, 13.2], [54.5, 0, 13.3]],
+    25: [[68.3, 4.2, 5.4], [69.1, 4.8, 7], [71.2, 5.8, 8.4], [69.8, 7.4, 10.7], [58.8, 2.5, 9.3]],
+    30: [[68.4, 5.4, 3.6], [69.2, 6.3, 4.7], [72, 7.8, 5.7], [70.3, 9.6, 8.2], [60, 7.5, 4.5]],
+    40: [[68.4, 7.6, 0], [69.3, 9.3, 0], [73.6, 11.8, 0.1], [71.2, 13.8, 3.1], [62.5, 12.8, 0.6]],
+    60: [[67.9, 7.3, 0], [65.9, 8.9, 0], [69.4, 11, 0], [70.9, 15.1, 0], [57.7, 12, 0]],
+    100: [[64.5, 6.1, 0], [67, 7.6, 0], [67.4, 9.9, 0], [62.8, 14.4, 0], [56.9, 13.2, 0]]
+  };
+  // SB face à une ouverture à 40 bb (publié face à CO et BTN, estimé face à UTG et HJ) : [call, petit 3-bet, tapis]
+  const SB_DEF = [[16, 9.1, 0], [16, 10.7, 0.1], [15.8, 12.3, 1.6], [13, 14.2, 3.8]];
+  function bbDef(o, d) {
+    const ks = Object.keys(BB_DEF).map(Number); let a = ks[0], b = ks[ks.length - 1];
+    for (const k of ks) { if (k <= d) a = k; } for (const k of ks.slice().reverse()) { if (k >= d) b = k; }
+    if (d <= ks[0]) b = a; if (d >= ks[ks.length - 1]) a = b;
+    const t = a === b ? 0 : (d - a) / (b - a); return BB_DEF[a][o].map((x, i) => x + (BB_DEF[b][o][i] - x) * t);
+  }
+  const sbDef = (o, d) => { const [c, t, j] = SB_DEF[o], jf = d <= 30 ? 2 : d <= 40 ? 2 - (d - 30) / 10 : d <= 50 ? 1 - (d - 40) / 10 : 0; return [c * flatDepth(d), t * (d <= 30 ? 0.85 : 1), j * jf]; };
+  // tapis en réponse entre 25 et 45 bb : les solutions y jouent surtout les paires moyennes et petites et les as dépareillés
+  // 32 bb et moins : le tapis en réponse est plus fort (grosses paires moyennes, AK, AQ), les petites paires et les as viennent ensuite
+  const JAM_SHORT = "TT,99,AKo,88,JJ,77,AQs,AQo,66,AJs,55,AJo,KQs,44,ATs,ATo,33,A9s,KQo,22,A5s,A8s,KJs,A9o,A4s,KTs,QJs,A8o,JTs,A7s,KJo,A3s,A7o,QTs,A2s,A6s,A5o,K9s,T9s".split(",");
+  const JAM_ORDER = "77,66,55,44,AJo,33,88,ATo,AQo,22,99,A9o,TT,KQo,A8o,A5s,KJo,A7o,A4s,A5o,KTs,QJs,JTs,A6o,A4o,A3o,A2o,JJ,K9s,QTs,A3s,KTo,T9s,A2s".split(",");
+  const flatDepth = d => d <= 12 ? 0.1 : d <= 15 ? 0.1 + 0.15 * (d - 12) / 3 : d <= 20 ? 0.25 + 0.4 * (d - 15) / 5 : d <= 30 ? 0.65 + 0.35 * (d - 20) / 10 : 1;   // moins de calls quand le tapis rétrécit : le 3-bet à tapis prend le relais
+  // sièges en position face à une ouverture : HJ/UTG, CO/UTG, CO/HJ, BTN/UTG, BTN/HJ, BTN/CO ; pour chacun [3-bet + tapis %, call %] à 20, 40, 60 et 100 bb
+  const IP_DEF = [[[8.6, 3.6], [8.4, 6.6], [8.6, 7.8], [7.4, 10.1]], [[8.4, 5.9], [7.9, 11.6], [8.6, 11.6], [7.6, 13.5]], [[10.1, 5.1], [8.7, 11.7], [9.7, 10.7], [8.9, 13.1]],
+    [[7.8, 10.5], [8.3, 16.3], [8.9, 16.2], [8.1, 19.1]], [[10.3, 8.5], [9.2, 16.8], [10.2, 16.1], [9.7, 19.1]], [[11.8, 10.7], [10.1, 18.6], [12.3, 16.5], [11.3, 19.5]]];
   // [3-bet %, call %] du siège s face à l'ouverture du siège o
   function defPct(s, o) {
     const d = depthNow(), g = (k, c) => interp(W_DEF[k], d, c), mix = (a, b, c) => (g(a, c) + g(b, c)) / 2;
@@ -1502,15 +1535,20 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     if (s === 5) {
       if (o === 3 || o === 4) { tb = g("BBvBTN", 0); cl = g("BBvBTN", 1); } else if (o === 2) { tb = g("BBvCO", 0); cl = g("BBvCO", 1); }
       else if (o === 1) { tb = mix("BBvUTG", "BBvCO", 0); cl = mix("BBvUTG", "BBvCO", 1); } else { tb = g("BBvUTG", 0); cl = g("BBvUTG", 1); }
-      if (anteOn()) { tb *= 1.1; cl = BB_CALL[o] * (d <= 30 ? 1.08 : d <= 40 ? 1.08 - 0.008 * (d - 30) : d <= 100 ? 1 - 0.1 * (d - 40) / 60 : 0.9); }
+      if (anteOn()) { const b = bbDef(o, d); cl = b[0]; tb = b[1] + b[2]; }
       if (tb + cl > 86) cl = 86 - tb;
     } else if (s === 4) {
       const k = o === 3 ? 1 : o === 2 ? g("BBvCO", 0) / g("BBvBTN", 0) : g("BBvUTG", 0) / g("BBvBTN", 0);
-      tb = g("SBvBTN", 0) * k; cl = Math.max(g("SBvBTN", 1), anteOn() ? SB_CALL[o] * flatDepth(d) : 0);
+      tb = g("SBvBTN", 0) * k; cl = g("SBvBTN", 1);
+      if (anteOn()) { const b = sbDef(o, d); cl = b[0]; tb = b[1] + b[2]; }
     } else {
       if (o === 2) { tb = g("BTNvCO", 0); cl = g("BTNvCO", 1); } else if (s === 3 && o === 1) { tb = mix("BTNvUTG", "BTNvCO", 0); cl = mix("BTNvUTG", "BTNvCO", 1); }
       else if (s === 3) { tb = g("BTNvUTG", 0); cl = g("BTNvUTG", 1); } else { tb = g("COvUTG", 0) * (s === 2 && o === 1 ? 1.1 : s === 1 ? 0.9 : 1); cl = g("COvUTG", 1); }
-      if (anteOn()) cl = Math.max(cl, (s === 3 ? [11, 13, 15.1][o] : s === 2 ? [8, 9][o] : 7) * flatDepth(d));
+      if (anteOn()) {
+        // [3-bet + tapis %, call %] relevés sur des solutions de tournoi à 20, 40, 60 et 100 bb ; sous 20 bb, l'ancienne courbe est recalée sur le repère de 20 bb
+        const row = IP_DEF[s === 1 ? 0 : s === 2 ? 1 + o : 3 + o], at = dd => { const ks = [20, 40, 60, 100]; let a = 20, b = 100; for (const k of ks) if (k <= dd) a = k; for (const k of ks.slice().reverse()) if (k >= dd) b = k; if (dd >= 100) a = b = 100; const i = ks.indexOf(a), j2 = ks.indexOf(b), t = a === b ? 0 : (dd - a) / (b - a); return [row[i][0] + (row[j2][0] - row[i][0]) * t, row[i][1] + (row[j2][1] - row[i][1]) * t]; };
+        if (d >= 20) [tb, cl] = at(d); else { tb = row[0][0] * (d >= 15 ? 1 : 0.85 + 0.15 * Math.max(0, (d - 10) / 5)); cl = row[0][1] * flatDepth(d) / flatDepth(20); }
+      }
     }
     return [tb, cl];
   }
@@ -1529,7 +1567,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   const ORD = {};
   function order(name, tiers) {
     if (ORD[name]) return ORD[name];
-    const sc = score(), tw = tiers.map(classWeights), tier = k => { for (let t = 0; t < tw.length; t++) if (tw[t][k] > 0.5) return t; return tw.length; };
+    const sc = score(), tw = tiers.map(classWeights), tier = k => { for (let t = 0; t < tw.length; t++) if (tw[t][k] >= 0.5) return t; return tw.length; };
     return (ORD[name] = Array.from({ length: 169 }, (_, k) => k).sort((a, b) => tier(a) - tier(b) || sc[b] - sc[a]));
   }
   function top(ord, pct) {
@@ -1539,16 +1577,70 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   }
   const RC = {};
   const memo = (key, f) => { const k = key + "|" + depthNow() + "|" + anteOn(); return RC[k] || (RC[k] = f()); };
-  const rfiW = o => memo("rfi" + o, () => top(order("rfi", R.rfi.slice(0, 4)), rfiPct(o)));
+  const hk = h => classWeights(h).findIndex(x => x > 0);
+  // Le choix des mains dépend de la profondeur : tapis courts, plus de cartes hautes et moins de petits connecteurs ; tapis profonds, l'inverse.
+  const RFI_SHORT = ["66+,A2s+,K9s+,QTs+,JTs,T9s,ATo+,KJo+", "55+,A2s+,K8s+,Q9s+,J9s+,T9s,98s,ATo+,KTo+,QJo", "44+,A2s+,K7s+,Q9s+,J9s+,T8s+,98s,87s,A9o+,KTo+,QTo+,JTo",
+    "22+,A2s+,K5s+,Q8s+,J8s+,T8s+,97s+,87s,76s,A8o+,K9o+,QTo+,JTo", "22+,A2s+,K2s+,Q5s+,J7s+,T7s+,97s+,86s+,76s,65s,A4o+,K8o+,Q9o+,J9o+,T9o"];
+  const RFI_DEEP = ["66+,ATs+,A5s-A4s,KTs+,QTs+,JTs,T9s,AQo+", "55+,A2s+,K9s+,Q9s+,J9s+,T9s,98s,87s,76s,AJo+,KQo", "22+,A2s+,K7s+,Q9s+,J9s+,T8s+,98s,87s,76s,65s,54s,ATo+,KJo+,QJo"];
+  // fondu progressif entre les trois formes (courte jusqu'à 20 bb, moyenne de 30 à 60 bb, profonde à partir de 100 bb) : pas de saut d'une profondeur à l'autre
+  function rfiFull(pct) {
+    const d = depthNow(), S = () => top(order("rfiS", RFI_SHORT.concat([R.rfi[4]])), pct), M = () => top(order("rfi", [R.rfi[0], R.rfi[1], R.rfi[2], R.rfi[3], R.rfi[4]]), pct), D = () => top(order("rfiD", RFI_DEEP.concat([R.rfi[2], R.rfi[3], R.rfi[4]])), pct);
+    const mix = (a, b, t) => a.map((x, k) => x * (1 - t) + b[k] * t);
+    return d <= 20 ? S() : d < 30 ? mix(S(), M(), (d - 20) / 10) : d <= 60 ? M() : d < 85 ? mix(M(), D(), (d - 60) / 25) : D();
+  }
+  // Part des ouvertures jouée à tapis, de UTG à BTN (repères publiés : à 10 bb environ 70 à 86 %, à 15 bb de 0 % en début de parole à 52 % au bouton,
+  // à 20 bb 13 % au bouton, plus rien à partir de 25 bb ; les sièges intermédiaires sont interpolés)
+  const JAM_SHARE = { 8: [100, 100, 100, 100], 10: [75, 80, 83, 86], 12: [45, 55, 65, 72], 15: [15, 30, 42, 52], 20: [0, 0, 0, 10], 25: [0, 0, 0, 0] };
+  function jamShare(o, d) {
+    if (o > 3 || d >= 25 || d < 8) return 0;
+    const ks = [8, 10, 12, 15, 20, 25]; let a = 8, b = 25; for (const k of ks) if (k <= d) a = k; for (const k of ks.slice().reverse()) if (k >= d) b = k;
+    const t = a === b ? 0 : (d - a) / (b - a); return (JAM_SHARE[a][o] + (JAM_SHARE[b][o] - JAM_SHARE[a][o]) * t) / 100;
+  }
+  // mains qui préfèrent le tapis à la relance : petites paires, as faibles, puis le reste du bas de la range ; les meilleures mains gardent la relance
+  const OPEN_JAM = "22,33,44,A2s,A3s,A4s,A5s,55,A7o,A8o,A9o,66,KJo,KQo,JTs,QTs,A6s,A7s,ATo,77,A8s,QJs,KTs,A9s,88,AJo,KJs,ATs".split(",");
+  function openSplit(o) {
+    return memo("split" + o, () => {
+      const d = depthNow(), full = rfiFull(rfiPct(o)), jam = new Float64Array(169), share = anteOn() ? jamShare(o, d) : 0;
+      if (share <= 0) return { raise: full, jam };
+      let all = 0; for (let k = 0; k < 169; k++) all += full[k] * ccount(k);
+      let left = all * share; const sc = score();
+      // après la liste : du plus fort au plus faible, sauf les meilleures mains qui gardent la relance ; le bas de la range reste en relance puis fold
+      const keep = new Set("AA,KK,QQ,JJ,TT,99,AKs,AQs,AJs,KQs,AKo,AQo".split(",").map(hk));
+      const rest = Array.from({ length: 169 }, (_, k) => k).filter(k => !keep.has(k)).sort((a, b) => sc[b] - sc[a]);
+      for (const k of OPEN_JAM.map(hk).concat(rest)) { if (left <= 0) break; const have = (full[k] - jam[k]) * ccount(k); if (have <= 0) continue; const take = Math.min(have, left); jam[k] += take / ccount(k); left -= take; }
+      return { raise: full.map((x, k) => x - jam[k]), jam };
+    });
+  }
+  const rfiW = o => openSplit(o).raise;
   // 3-bet polarisé : une moitié de mains fortes jouées à 100 % dans l'ordre de force, l'autre moitié de bluffs à bloqueurs joués une fois sur deux
   // (SB : range plus linéaire, 80 % de mains fortes). Les mains moyennes restent ainsi disponibles pour le call.
+  // Règles de forme tirées de l'étude de solutions de tournoi :
+  // - la BB défend d'abord les paires et les mains assorties, puis les dépareillées selon leur connexion plus que selon leur carte haute ;
+  // - en position, on paie avec des paires, des mains assorties et quelques grosses dépareillées, pas avec des as dépareillés moyens ;
+  // - les 3-bets de bluff viennent surtout de dépareillées à bloqueurs pour la BB, d'un mélange assorties et dépareillées en position.
+  const byScoreLate = () => { const sc = score(); return Array.from({ length: 169 }, (_, k) => k).sort((a, b) => sc[b] - sc[a]); };
+  const BB_ORD = (() => { const v = k => { const i = Math.floor(k / 13), j = k % 13; if (i === j) return 100 - i; const hi = 14 - Math.min(i, j), lo = 14 - Math.max(i, j), g = hi - lo - 1;
+    return 0.5 * hi + lo + [9, 7.5, 5, 1.5, 0][Math.min(g, 4)] + (hi === 14 ? 20 : hi === 13 ? 12 : hi === 12 ? 3.5 : 0) - (lo === 2 ? 1.5 : 0) + (i < j ? 9.5 : 0); };
+    return Array.from({ length: 169 }, (_, k) => k).sort((a, b) => v(b) - v(a)); })();
+  const FLAT_IP = "TT,99,88,77,JJ,66,AQs,AJs,KQs,ATs,KJs,QJs,JTs,55,KTs,QTs,T9s,44,AQo,98s,J9s,A9s,33,87s,22,A8s,76s,A5s,65s,A4s,K9s,Q9s,54s,A7s,T8s,A3s,97s,A6s,A2s,AJo,KQo,J8s,86s,K8s,75s,KJo,K7s,Q8s,64s,53s,K6s,QJo,ATo,K5s,T7s,KTo,96s,JTo,QTo,43s,85s,K4s".split(",");
+  const BB_BLUFF = "A5o,A4o,K6s,ATo,KTo,76s,AJo,KJo,J8s,QTo,JTo,K6o,A9o,A7o,K9o,A8o,A6o,K5o,Q9o,J9o,T9o,A3o,A2o,87s,K7o,K4o,Q8o,J8o,T8o,98o,QJo,KQo,65s,54s,97s,T7s,96s,86s,K9s".split(",");
+  const BB_BLUFF_SHORT = "AJs,AQs,JTs,KQs,A7o,K6o,Q9o,J7o,A9o,A8o,A6o,K5o".split(",");
+  const BB_VALUE = "AA,KK,QQ,AKs,AKo,JJ,AQs,TT,AQo,AJs".split(",");
+  const BB_JAM_SHORT = "99,88,77,66,55,44,33,22,AJo,A7s,A6s,A5s,KTs,A8s,ATo,A4s,A9s,KQo,A9o,A3s,K9s,A8o,A2s,A7o".split(",");
+  const SB_BLUFF = "A5s,A4s,A9o,ATo,A8o,KJo,A7o,QTo,KTo,K9s,A9s,A3s,K8s,A8s,Q9s,J9s,T9s,A7s,A2s,A6s,K7s,98s,87s,76s,K6s,QJo,65s,K5s,54s,JTo".split(",");
+  const SB_JAM = "77,KTs,QTs,JTs,AJo,KQo,66,88,KJs,A5s,ATs,55,AQo,99,44,A4s,QJs,ATo,33,22".split(",");
+  const IP_BLUFF = "A5s,AJo,KQo,A9s,K9s,A8s,ATo,KTs,A4s,A7s,KJo,QJs,JTs,T9s,QTs,KJs,A9o,KTo,87s,76s,65s,54s,K7s,K6s,K5s,Q8s,J8s,QJo,A3s,A2s,A8o,QTo,T8s,98s,J9s,Q9s,A6s,JTo,K4s".split(",");
+  const SB_FLAT = "TT,99,88,77,66,55,AJs,KQs,ATs,KJs,QJs,JTs,AQs,44,KTs,QTs,T9s,33,A9s,98s,22,J9s,87s,A8s,A5s,76s,A4s,K9s,A7s,Q9s,T8s,97s,65s,A3s,A6s,A2s,86s,54s,K8s,75s,AQo,KQo,AJo,K7s,J8s,K6s,KJo,T7s,Q8s,K5s,QJo,K4s,ATo,Q7s,64s,J7s,KTo,Q6s,JTo,Q5s,K3s,QTo,K2s,96s".split(",");
+  // à 25 bb et moins, en position : on piège avec AA et KK, on paie avec les grosses mains assorties et quelques dépareillées, les mains moyennes partent à tapis ou foldent
+  const FLAT_IP_SHORT = "AA,KK,AQs,ATs,KJs,AJs,KQs,QJs,ATo,KQo,QJo,JTs,QTs,KTs,55,44,33,KJo,JTo,QTo,A9s,A9o,T9s,J9s,98s,Q9s,K9s,T8s,66,22".split(",");
+  const callOrder = s => s === 5 ? BB_ORD : (s === 4 ? SB_FLAT : depthNow() <= 25 ? FLAT_IP_SHORT.concat(FLAT_IP) : depthNow() <= 34 ? FLAT_IP.slice(0, 17).concat(FLAT_IP_SHORT.slice(2), FLAT_IP) : FLAT_IP).map(hk).concat(byScoreLate());
   const TB_VALUE = "AA,KK,QQ,AKs,AKo,JJ,AQs,TT,AQo,AJs,KQs,99,ATs,KJs,AJo,KQo,88,KTs,QJs,77,A9s,ATo,KJo,QTs,JTs,66".split(",");
-  const TB_BLUFF = "A5s,A4s,A3s,A2s,K9s,K8s,Q9s,J9s,T9s,KJo,ATo,A9s,K7s,QTs,A8s,KTo,A7s,98s,87s,76s,K6s,QJo,65s,A6s,K5s,54s,A9o,K4s,Q8s,J8s,A5o,T8s,K9o,A8o,QTo,JTo,A4o,K3s,97s,K2s,A7o,Q7s,A3o".split(",");
-  const hk = h => classWeights(h).findIndex(x => x > 0);
+  const TB_BLUFF = "A5s,A4s,K9s,A9s,A3s,K8s,A8s,Q9s,J9s,T9s,A7s,A2s,A6s,KJo,ATo,K7s,QTs,KTo,98s,87s,76s,K6s,QJo,65s,K5s,54s,A9o,K4s,Q8s,J8s,A5o,T8s,K9o,A8o,QTo,JTo,A4o,K3s,97s,K2s,A7o,Q7s,A3o".split(",");
   function tbBuild(t, o, pct) {
-    const w = new Float64Array(169), T = pct * 13.26; let left = T * (t === 4 ? 0.8 : 0.5);
+    const w = new Float64Array(169), T = pct * 13.26, vs = t === 4 ? 0.8 : o <= 1 ? 0.65 : 0.5;   // face à une ouverture serrée, plus de mains fortes et moins de bluffs
+    let left = T * vs;
     for (const h of TB_VALUE) { if (left <= 0) break; const k = hk(h), add = Math.min(1, left / ccount(k)); w[k] = add; left -= add * ccount(k); }
-    left += T - T * (t === 4 ? 0.8 : 0.5);
+    left += T - T * vs;
     for (const h of TB_BLUFF) { if (left <= 0) break; if (o <= 1 && t < 4 && h[2] === "o") continue;   // face à une ouverture de début de parole, pas de bluff dépareillé
       const k = hk(h), add = Math.min(0.5 - w[k], left / ccount(k)); if (add > 0) { w[k] += add; left -= add * ccount(k); } }
     for (const k of order("tb", [R.tbEarly, R.tbLate, R.bb3bBtn, R.sb3b])) { if (left <= 0) break; const add = Math.min(0.5 - w[k], left / ccount(k)); if (add > 0) { w[k] += add; left -= add * ccount(k); } }
@@ -1558,7 +1650,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   const callRange = (c, o) => memo("cl" + c + o, () => {
     const [tb, cl] = defPct(c, o), t3 = tbRange(c, o);
     // on remplit la range de call dans l'ordre de défense, avec la part de chaque main qui n'est pas déjà 3-betée
-    const ord = c === 5 ? order("bb", [R.bbCall[0], R.bbCall[2], R.bbCall[3], R.bbCall[4]]) : order(c === 4 ? "sbf" : "flat", c === 4 ? [R.sbCall] : [R.flatEarly, R.flatLate]);
+    const ord = callOrder(c);
     const w = new Float64Array(169); let left = cl * 13.26;
     for (const k of ord) { if (left <= 0) break; const free = (1 - t3[k]) * ccount(k); if (free <= 0) continue; const take = Math.min(free, left); w[k] = take / ccount(k); left -= take; }
     return w;
@@ -1637,7 +1729,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     if (st.opener != null) { let c = W(callRange(st.seat, st.opener)), t = W(tbRange(st.seat, st.opener)); const sum = c + t; if (sum > 1) { c /= sum; t /= sum; } return { c, "3": t, f: Math.max(0, 1 - c - t) }; }
     const r = W(rfiW(st.seat)); return { r, f: 1 - r };
   }
-  const actName = (a, s, st) => a === "f" ? "Fold" : a === "c" ? "Call" : a === "a" ? "Tapis" : a === "k" ? "Call du tapis" : a === "j" ? "3-bet à tapis" : a === "4" ? "4-bet ou tapis" : a === "r" ? "Relance " + openSize(s) + " bb" : "3-bet " + tbSize(s, st.opener) + " bb";
+  const actName = (a, s, st) => a === "l" ? "Limp" : a === "x" ? "Check" : a === "f" ? "Fold" : a === "c" ? "Call" : a === "a" ? "Tapis" : a === "k" ? "Call du tapis" : a === "j" ? "3-bet à tapis" : a === "4" ? "4-bet ou tapis" : a === "r" ? "Relance " + openSize(s) + " bb" : "3-bet " + tbSize(s, st.opener) + " bb";
   function preDecisions() {
     const hp = +$("hpos").value, acts = $("pre").value, out = [];
     if (hero.length !== 2) return out;
@@ -1648,7 +1740,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     return out;
   }
   let bd = [];
-  const optColor = o => o === "f" ? "var(--a-fold)" : o === "c" || o === "k" ? "var(--a-pass)" : o === "a" || o === "j" ? "var(--a-b4)" : "var(--a-b2)";
+  const optColor = o => o === "f" ? "var(--a-fold)" : o === "c" || o === "k" || o === "l" || o === "x" ? "var(--a-pass)" : o === "a" || o === "j" ? "var(--a-b4)" : "var(--a-b2)";
   let lineTail = null;   // dernière colonne de la ligne : calcul en cours, carte à choisir, fin de main
   function drawLine() {
     const acts = $("pre").value, hp = +$("hpos").value, st = pres || preState(acts);
@@ -1694,6 +1786,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       const jm = resteal(st.opener, st.seat).jam;
       return { pres: one, opt: st.seat === 5 ? { j: jm.map((x, k) => x * (1 - cl[k])), c: cl } : { j: jm, c: cl.map((x, k) => x * (1 - jm[k])) } };
     }
+    if (st.short && st.seat < 4 && depthNow() >= 10 && anteOn()) { const sp = openSplit(st.seat); return { pres: one, opt: { a: sp.jam, r: sp.raise } }; }
     return { pres: one, opt: st.short ? { a: nash().push[st.seat] } : { r: rfiW(st.seat) } };
   }
   function drawPreGrid(st) {
@@ -1927,7 +2020,18 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   function rState(acts, depth) {
     const short = depth <= PF_MAX, jamOk = depth <= JAM_MAX, log = []; let i = 0, opener = -1, shover = -1;
     const ask = (seat, opts, ctx) => Object.assign({ seat, opts, log }, ctx);
-    for (let s = 0; s < 5; s++) { const a = acts[i]; if (!a) return ask(s, short ? ["f", "a", "r"] : ["f", "r"], { kind: "open", short }); i++; log.push({ s, a, kind: "open" }); if (a === "r") { opener = s; break; } if (a === "a") { shover = s; break; } }
+    let limp = false;
+    for (let s = 0; s < 5; s++) {
+      const a = acts[i], sbTree = s === 4 && depth >= 8;   // en SB à partir de 10 bb : limp, relance, tapis ou fold
+      if (!a) return sbTree ? ask(s, depth <= 30 ? ["f", "l", "r", "a"] : ["f", "l", "r"], { kind: "sbopen" }) : ask(s, short || (depth < 25 && s < 4) ? ["f", "a", "r"] : ["f", "r"], { kind: "open", short });
+      i++; log.push({ s, a, kind: sbTree ? "sbopen" : "open" }); if (a === "r") { opener = s; break; } if (a === "a") { shover = s; break; } if (a === "l") { limp = true; break; }
+    }
+    if (limp) {
+      const a = acts[i]; if (!a) return ask(5, depth <= 30 ? ["x", "r", "a"] : ["x", "r"], { kind: "vslimp" }); i++; log.push({ s: 5, a, kind: "vslimp" });
+      if (a === "x") return { end: "Fin du préflop : pot limpé entre SB et BB.", log };
+      const b = acts[i]; if (!b) return ask(4, a === "a" ? ["f", "k"] : depth <= 30 ? ["f", "c", "j"] : ["f", "c"], { kind: a === "a" ? "limpvsjam" : "limpvsraise" });
+      log.push({ s: 4, a: b, kind: "limp2" }); return { end: "Fin du préflop.", log };
+    }
     if (opener < 0 && shover < 0) return { end: "Tout le monde folde : la BB gagne les blindes.", log };
     if (shover >= 0) {
       for (let s = shover + 1; s < 6; s++) { const a = acts[i]; if (!a) return ask(s, ["f", "k"], { kind: "vsshove", shover }); i++; log.push({ s, a, kind: "vsshove", shover }); }
@@ -1935,8 +2039,11 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     }
     const callers = []; let tb = -1, tbJam = false;
     for (let s = opener + 1; s < 6; s++) {
-      const ctx = { kind: "vsopen", opener, callers: callers.slice(), jamOk }, a = acts[i];
-      if (!a) return ask(s, jamOk ? ["f", "c", "j", "3"] : ["f", "c", "3"], ctx);
+      const midJam = !jamOk && s >= 4 && depth <= 45 && !callers.length;   // entre 25 et 45 bb, les blindes ont aussi un tapis en réponse
+      const ctx = { kind: "vsopen", opener, callers: callers.slice(), jamOk, midJam }, a = acts[i];
+      const hasJam = depth <= (s >= 4 ? 45 : 34), has3 = depth > 15;   // tapis en réponse tant qu'il existe dans les solutions ; petit 3-bet au-dessus de 15 bb
+      ctx.hasJam = hasJam; ctx.has3 = has3;
+      if (!a) return ask(s, ["f", "c"].concat(hasJam ? ["j"] : [], has3 ? ["3"] : []), ctx);
       i++; log.push(Object.assign({ s, a }, ctx));
       if (a === "c") callers.push(s); if (a === "3" || a === "j") { tb = s; tbJam = a === "j"; break; }
     }
@@ -1947,38 +2054,126 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     return { end: "Fin du préflop.", log };
   }
   // ranges du siège qui doit parler : { pres: présence de chaque main, opt: part jouée par option, tag: fiabilité }
-  // à 75 bb et plus : solution main par main publiée (Leakproof, 100 bb sans ante) quand la ligne y figure
-  const leakArr = t => Float64Array.from(t, ch => parseInt(ch, 13) / 12);
-  function leakFor(st) {
-    const s = st.seat, clean = !st.log.some(e => (e.kind === "cold" && e.a !== "f") || (e.kind === "vsopen" && e.a === "c"));
-    const key = st.kind === "open" && !st.short ? "open|" + SEATS[s]
-      : st.kind === "vsopen" && !st.callers.length ? "vs|" + SEATS[s] + "|" + SEATS[st.opener]
-      : st.kind === "opvs3" && !st.tbJam && clean ? "v3|" + SEATS[s] + "|" + SEATS[st.tb] : null;
-    const n = key && typeof LEAK !== "undefined" && LEAK[key]; if (!n) return null;
-    const tag = "Solution main par main à 100 bb (Leakproof, CC BY 4.0), calculée sans ante, fréquences arrondies : avec l'ante de 1 bb, joue un peu plus large. Tailles de la solution : ouverture 2 à 3 bb, 3-bet 3 fois en position";
-    if (st.kind === "open") return { pres: leakArr(n.p), opt: { r: leakArr(n.r) }, tag };
-    if (st.kind === "vsopen") return { pres: leakArr(n.p), opt: { "3": leakArr(n.r), c: leakArr(n.c) }, tag };
-    return { pres: leakArr(n.p), opt: { "4": leakArr(n.r), c: leakArr(n.c) }, tag };
+  // SB première à parler, avec ante de 1 bb : [limp %, relance %, tapis %] par profondeur. Publié (Poker Academy, 9 joueurs) à 15, 17,5 et 25 bb
+  // et total à 20 bb ; tendance au-delà d'après GTO Preflop (8 joueurs) ; le reste est interpolé.
+  const SB_OPEN = { 8: [8, 0, 68], 10: [29, 0, 49], 12: [37, 4, 39], 15: [52.3, 10.4, 21.1], 17.5: [53.9, 15.4, 15], 20: [54.1, 20.1, 10.8], 25: [55.5, 21.5, 6], 30: [57.5, 23, 3], 40: [59.9, 25.3, 0], 60: [74, 14, 0], 100: [81.5, 8.9, 0] };
+  const tabLerp = (T, d) => { const ks = Object.keys(T).map(Number).sort((a, b) => a - b); let a = ks[0], b = ks[ks.length - 1]; for (const k of ks) if (k <= d) a = k; for (const k of ks.slice().reverse()) if (k >= d) b = k; if (d <= ks[0]) b = a; if (d >= ks[ks.length - 1]) a = b; const t = a === b ? 0 : (d - a) / (b - a); return T[a].map((x, i) => x + (T[b][i] - x) * t); };
+  const byScore = desc => { const sc = score(); return Array.from({ length: 169 }, (_, k) => k).sort((a, b) => desc ? sc[b] - sc[a] : sc[a] - sc[b]); };
+  // remplit « into » avec les mains de la liste, dans l'ordre, jusqu'à pct % des mains, sans dépasser ce qui reste de libre (avail - used)
+  function take(list, pct, avail, used, into, cap) {
+    let left = pct * 13.26;
+    for (const h of list) { const k = typeof h === "number" ? h : hk(h); if (left <= 0) break; const free = Math.min(cap || 1, avail[k] - used[k]) * ccount(k); if (free <= 1e-9) continue; const t = Math.min(free, left); into[k] += t / ccount(k); used[k] += t / ccount(k); left -= t; }
   }
-  function rRanges(st) {
+  const PREMIUM = "AA,KK,QQ,JJ,TT,99,AKs,AQs,AJs,KQs,AKo,AQo".split(",");
+  // groupes de mains comparables : paires ; même carte haute et même type (les as assortis de la roue, A5s à A2s, forment un groupe à part)
+  const KGROUPS = (() => { const g = [Array.from({ length: 13 }, (_, i) => i * 14)];
+    for (let hi = 0; hi < 12; hi++) { const su = [], of = []; for (let lo = hi + 1; lo < 13; lo++) { su.push(hi * 13 + lo); of.push(lo * 13 + hi); }
+      if (hi === 0) { g.push(su.slice(0, 8)); g.push(su.slice(8)); } else g.push(su); g.push(of); }
+    return g; })();
+  function fixKickers(arrs) {
+    const p = k => arrs.reduce((t, a) => t + a[k], 0);
+    for (const g of KGROUPS) for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) if (p(g[j]) > p(g[i]) + 0.02) for (const a of arrs) { const x = a[g[i]]; a[g[i]] = a[g[j]]; a[g[j]] = x; }
+  }
+  const RAISE_BLUFF = "K8o,K7o,K6o,K5o,Q9o,Q8o,J9o,A5o,A4o,A3o,A2o,K4o,Q7o,J8o,T8o,K3o,K2o,Q6o,A6o,A7o,T9o,98o,J7o,T7o,97o,87o,Q5o".split(",");
+  function sbSplit() {
+    return memo("sbsplit", () => {
+      const d = depthNow(), [lp, rp, jp0] = tabLerp(SB_OPEN, d), jp = d > 30 ? 0 : jp0, full = top(order("rfi", [R.rfi[0], R.rfi[1], R.rfi[2], R.rfi[3], R.rfi[4]]), lp + rp + jp);
+      const used = new Float64Array(169), jam = new Float64Array(169), raise = new Float64Array(169), keep = new Set(PREMIUM.map(hk));
+      take(OPEN_JAM.concat(byScore(true).filter(k => !keep.has(k))), jp, full, used, jam);
+      take(byScore(true), rp * 0.55, full, used, raise);        // relance : les mains fortes…
+      take(RAISE_BLUFF.concat(byScore(false)), rp * 0.45, full, used, raise);   // …et des dépareillées à bloqueurs en bluff ; le milieu limpe
+      return { jam, raise, limp: full.map((x, k) => Math.max(0, x - used[k])) };
+    });
+  }
+  // ===== « Mes ranges » : ranges personnelles importées depuis un fichier, gardées dans ce navigateur seulement (jamais dans le site public) =====
+  const MY_KEY = "solveur-mes-ranges-v1"; let my = { on: true, depths: {}, derived: {} };
+  try { const sv = JSON.parse(localStorage.getItem(MY_KEY) || "null"); if (sv && sv.depths) my = { on: sv.on !== false, depths: sv.depths, derived: sv.derived || {} }; } catch (e) {}
+  const mySave = () => { try { localStorage.setItem(MY_KEY, JSON.stringify(my)); return true; } catch (e) { return false; } };
+  const myKey = st => st.kind === "open" ? "open:" + SEATS[st.seat] : st.kind === "sbopen" ? "open:SB" : st.kind === "vslimp" ? "BB:vsSBlimp" : st.kind === "vsopen" && !st.callers.length ? SEATS[st.seat] + ":vs" + SEATS[st.opener] : null;
+  // Entre deux profondeurs importées : interpolation main par main. Au-delà de la plus profonde : reprise telle quelle.
+  // Juste sous la moins profonde (jusqu'à 20 % en dessous) : fondu progressif vers l'estimation. Ailleurs : estimation seule.
+  function myRanges(st, est) {
+    const key = myKey(st); if (!my.on || !key) return null;
+    const d = depthNow(), ds = Object.keys(my.depths).map(Number).filter(x => my.depths[x] && my.depths[x][key]).sort((a, b) => a - b); if (!ds.length) return null;
+    const keys = st.opts.filter(o => o !== "f"), map = st.kind === "open" ? ["r", "a", null] : st.kind === "sbopen" ? ["r", "a", "l"] : st.kind === "vslimp" ? ["r", "a", "x"] : ["3", "j", "c"];
+    const conv = D => { const a = my.depths[D][key], o = {}; for (const c of keys) o[c] = new Float64Array(169);
+      for (let k = 0; k < 169; k++) for (let q = 0; q < 3; q++) { const v = a[k * 3 + q] / 100; if (!v) continue; const c = keys.includes(map[q]) ? map[q] : q < 2 && keys.includes(map[1 - q]) ? map[1 - q] : null; if (c) o[c][k] = Math.min(1, o[c][k] + v); }
+      return o; };
+    const mix = (A, B, t) => { const o = {}; for (const c of keys) { o[c] = new Float64Array(169); for (let k = 0; k < 169; k++) o[c][k] = ((A[c] ? A[c][k] : 0) * (1 - t) + (B[c] ? B[c][k] : 0) * t); } return o; };
+    const lo = ds[0], hi = ds[ds.length - 1], one = new Float64Array(169).fill(1), M = "Mes ranges importées";
+    const der = D => (my.derived[D] || []).includes(key), dn = (...Ds) => { const x = Ds.filter(der); return x.length ? " ; à " + x.join(" et ") + " bb, ce spot n'a pas été capturé : il est déduit des spots voisins" : ""; };
+    if (d >= hi) return { pres: one, opt: conv(hi), tag: M + " (" + hi + " bb" + (d > hi ? ", reprises telles quelles au-delà" : "") + ")" + dn(hi) };
+    if (d >= lo) { let a = lo, b = hi; for (const x of ds) { if (x <= d) a = x; } for (const x of ds.slice().reverse()) { if (x >= d) b = x; }
+      return a === b ? { pres: one, opt: conv(a), tag: M + " (" + a + " bb)" + dn(a) } : { pres: one, opt: mix(conv(a), conv(b), (d - a) / (b - a)), tag: M + ", interpolées entre " + a + " et " + b + " bb" + dn(a, b) }; }
+    if (d > lo * 0.8) return { pres: one, opt: mix(est.opt, conv(lo), (d - lo * 0.8) / (lo * 0.2)), tag: "Mélange entre l'estimation et mes ranges importées de " + lo + " bb (aucune range importée à cette profondeur)" + dn(lo) };
+    return null;
+  }
+  function rRanges(st) { const est = rRangesEst(st); return myRanges(st, est) || est; }
+  function rRangesEst(st) {
     const d = depthNow(), one = new Float64Array(169).fill(1), W = classWeights, s = st.seat;
-    if (d >= 75) { const L = leakFor(st); if (L) return L; }
+    const PUB = "Pourcentages calés sur des solutions publiées de tournoi avec ante, choix des mains estimé", EST0 = "Estimation : aucune fréquence publiée pour ce spot";
+    if (st.kind === "sbopen") { const sp = sbSplit(); return { pres: one, opt: d <= 30 ? { a: sp.jam, r: sp.raise, l: sp.limp } : { r: sp.raise, l: sp.limp }, tag: PUB }; }
+    if (st.kind === "vslimp") {
+      // publié à 17,5 bb : check 54,9 %, relance 32,8 %, tapis 12,3 % ; plus profond, le tapis disparaît et la relance monte un peu
+      const [rp, jp] = d <= 20 ? [32.8, 12.3] : d <= 30 ? [32.8 + 3.2 * (d - 20) / 10, 12.3 - 10.3 * (d - 20) / 10] : d <= 40 ? [36 + 2 * (d - 30) / 10, 0] : [38 + 4 * Math.min(1, (d - 40) / 60), 0];
+      const used = new Float64Array(169), jam = new Float64Array(169), raise = new Float64Array(169);
+      take(JAM_ORDER.concat(byScore(true).filter(k => !new Set(PREMIUM.map(hk)).has(k))), jp, one, used, jam);
+      take(byScore(true), rp * 0.55, one, used, raise); take(RAISE_BLUFF.concat(byScore(false)), rp * 0.45, one, used, raise);
+      const o = { r: raise, x: one.map((x, k) => 1 - used[k]) }; if (d <= 30) o.a = jam;
+      return { pres: one, opt: o, tag: PUB };
+    }
+    if (st.kind === "limpvsraise" || st.kind === "limpvsjam") {
+      // publié à 17,5 bb face à la relance : la SB paie avec 69 % de ses limps, part à tapis avec 12 %, folde le reste
+      const lim = sbSplit().limp, used = new Float64Array(169), a = new Float64Array(169), b = new Float64Array(169); let all = 0; for (let k = 0; k < 169; k++) all += lim[k] * ccount(k);
+      const pc = x => x * all / 13.26, cond = w => w.map((x, k) => lim[k] > 0 ? x / lim[k] : 0);
+      if (st.kind === "limpvsjam") { take(byScore(true), pc(0.28), lim, used, a); return { pres: lim, opt: { k: cond(a) }, tag: EST0 }; }
+      if (d <= 30) take("A6o,A5o,A4o,A3o,A2o,K9o,K8o,QTo,JTo,Q9o".split(",").concat(byScore(true)), pc(0.12), lim, used, b);
+      take(byScore(true), pc(d <= 30 ? 0.69 : 0.78), lim, used, a);
+      return { pres: lim, opt: d <= 30 ? { j: cond(b), c: cond(a) } : { c: cond(a) }, tag: PUB };
+    }
+    if (st.kind === "vsshove" && st.shover === 4 && d >= 8) {
+      // call de la BB face au tapis de la SB : fréquences publiées (GTO Preflop) de 10 à 15 bb, prolongées au-delà
+      const pct = tabLerp({ 8: [51.1], 10: [43.7], 12: [37.3], 15: [30.4], 20: [24], 25: [20], 30: [17] }, d)[0], used = new Float64Array(169), a = new Float64Array(169);
+      take(byScore(true), pct, one, used, a); return { pres: one, opt: { k: a }, tag: PUB };
+    }
+
     const CALC = "Calculé : équilibre tapis ou fold", SOL = "Pourcentages calés sur des solutions publiées de tournoi avec ante, choix des mains estimé", EST = "Estimation : aucune solution libre pour cette situation à plusieurs joueurs";
     const prem = W(d <= 25 ? "TT+,AQs+,AKo" : d <= 40 ? "QQ+,AKs,AKo" : "KK+,AKs,QQ:0.5,AKo:0.5");
+    if (st.kind === "open" && s < 4 && d >= 8 && d < 25) { const sp = openSplit(s); return { pres: one, opt: { a: sp.jam, r: sp.raise }, tag: "Largeur d'ouverture et part de tapis calées sur des solutions publiées de tournoi avec ante, choix des mains estimé" }; }
     if (st.kind === "open") return st.short ? { pres: one, opt: { a: nash().push[s] }, tag: CALC } : { pres: one, opt: { r: rfiW(s) }, tag: SOL };
     if (st.kind === "vsshove") return { pres: one, opt: { k: nash().call[st.shover][s] }, tag: CALC + " (un seul payeur pris en compte)" };
     if (st.kind === "vsopen") {
-      const k = st.callers.length;
-      if (!k) { const r = preRanges({ seat: s, opener: st.opener, jamOk: st.jamOk }); return { pres: one, opt: r.opt, tag: st.jamOk ? "Tapis calculé (tapis ou fold), call d'après des solutions publiées" : SOL }; }
-      // squeeze et surcall : dérivés des ranges à deux joueurs, resserrées pour le squeeze, élargies pour le surcall
-      const [tb0, cl0] = defPct(s, st.opener), sqPct = tb0 * (k === 1 ? 0.85 : 0.7);
-      const key = "sqj|" + d + "|" + st.opener + "|" + s + "|" + k;
-      const sq = st.jamOk ? (nashCache[key] || (nashCache[key] = pfResteal(d, 1, st.opener, s, rfiW(st.opener), openSize(st.opener), 300, 0.6 * k * openSize(st.opener)))).jam : tbBuild(s, st.opener, sqPct);
-      const clPct = s === 5 ? Math.min(86 - sqPct, cl0 * 0.87) : cl0;
-      const ord = s === 5 ? order("bb", [R.bbCall[0], R.bbCall[2], R.bbCall[3], R.bbCall[4]]) : order(s === 4 ? "sbf" : "flat", s === 4 ? [R.sbCall] : [R.flatEarly, R.flatLate]);
-      const cl = new Float64Array(169); let left = Math.max(0, clPct) * 13.26;
-      for (const c of ord) { if (left <= 0) break; const free = (1 - sq[c]) * ccount(c); if (free <= 0) continue; const take = Math.min(free, left); cl[c] = take / ccount(c); left -= take; }
-      return { pres: one, opt: st.jamOk ? { j: sq, c: cl } : { "3": sq, c: cl }, tag: EST + (st.jamOk ? " (le tapis est calculé contre l'ouvreur seul, l'argent des payeurs comptant pour 60 %)" : "") };
+      // Parts de call, de petit 3-bet et de tapis : publiées pour les blindes, dérivées pour les autres sièges ; avec un ou plusieurs payeurs,
+      // on resserre (repères publiés pour la BB). Le tapis prend d'abord ses mains, puis le 3-bet, puis le call.
+      const k = st.callers.length, o = st.opener, lin = (x, pts) => { let a = pts[0], b = pts[pts.length - 1]; for (const p of pts) if (p[0] <= x) a = p; for (const p of pts.slice().reverse()) if (p[0] >= x) b = p; return a === b || a[0] === b[0] ? a[1] : a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); };
+      let c, t, j;
+      if (s === 5) [c, t, j] = bbDef(o, Math.max(d, 15));
+      else if (s === 4) { const [c40, t40, j40] = SB_DEF[o], A = (t40 + j40) * lin(d, [[20, 1.25], [40, 1]]), sh = lin(d, [[15, 1], [20, 0.82], [25, 0.6], [30, 0.4], [40, j40 / (t40 + j40)], [50, 0]]); c = c40 * flatDepth(d) * lin(d, [[40, 1], [100, 1.2]]); t = A * (1 - sh); j = A * sh; }
+      else { const [tb, cl] = defPct(s, o), sh = lin(d, [[15, 1], [20, 0.9], [25, 0.55], [30, 0.2], [35, 0]]); c = cl; t = tb * (1 - sh); j = tb * sh; }
+      if (k) { const A = (t + j) * (s === 5 ? (k === 1 ? 0.8 : 1.1) : (k === 1 ? 0.85 : 0.7)), sh = t + j > 0 ? Math.min(1, j / (t + j) + lin(d, [[35, 0.35], [50, 0]])) : 0; c *= s === 5 ? (k === 1 ? 0.85 : 0.7) : 1; t = A * (1 - sh); j = A * sh; }
+      if (!st.has3) { j += t; t = 0; } if (!st.hasJam) { t += j; j = 0; }
+      const used = new Float64Array(169), jam = new Float64Array(169), t3 = new Float64Array(169), cl = new Float64Array(169);
+      // 1) une seule échelle de mains fortes, de la meilleure à la moins bonne : sa longueur grandit régulièrement avec la part d'agression,
+      //    donc une main forte jouée à une profondeur n'est pas abandonnée à la profondeur voisine. Chaque main part à tapis ou en petit 3-bet.
+      const A = t + j, vShare = s === 4 ? 0.8 : s === 5 ? lin(d, [[20, 0.85], [40, 0.5]]) : lin(d, [[25, 0.7], [40, 0.5]]); let vLeft = A * vShare * 13.26, jLeft = j * 13.26, tLeft = t * 13.26;
+      const trap = s < 4 && d <= 25, slow = new Set((trap ? [] : d <= 25 ? ["AA", "KK", "AKs"] : TB_VALUE).map(hk));   // tapis courts : seuls les monstres relancent petit ; plus profond, toutes les mains fortes relancent petit et le tapis revient aux paires moyennes et aux mains à bloqueurs
+      for (const h of (s === 5 ? BB_VALUE : trap ? TB_VALUE.slice(2) : TB_VALUE).map(hk)) {
+        if (vLeft <= 0) break; const n = ccount(h), w = Math.min(1, vLeft / n); vLeft -= w * n; let rest = w;
+        const first = tLeft > 0 && (slow.has(h) || jLeft <= 0) ? [t3, jam] : [jam, t3];
+        for (const arr of first) { const cap = arr === jam ? jLeft : tLeft; const x = Math.min(rest, cap / n); if (x > 0) { arr[h] += x; used[h] += x; rest -= x; if (arr === jam) jLeft -= x * n; else tLeft -= x * n; } }
+      }
+      // 2) le reste du tapis : paires moyennes et petites, as ; le reste du petit 3-bet : bluffs à bloqueurs joués une fois sur deux
+      take((s === 5 && d <= 25 ? BB_JAM_SHORT : s === 4 && d > 25 ? SB_JAM : d > 32 ? JAM_ORDER : JAM_SHORT).concat(byScore(true)), jLeft / 13.26, one, used, jam);
+      take((s === 5 ? (d <= 25 ? BB_BLUFF_SHORT : BB_BLUFF) : s < 4 ? IP_BLUFF : o >= 2 ? SB_BLUFF : TB_BLUFF).concat(order("tb", [R.tbEarly, R.tbLate, R.bb3bBtn, R.sb3b])), tLeft / 13.26, one, used, t3, 0.5);
+      // 3) le call
+      const ord = callOrder(s);
+      take(ord, Math.min(c, 88 - t - j), one, used, cl);
+      // 4) cohérence : à carte haute égale, un meilleur kicker n'est jamais moins joué (on échange les stratégies des deux mains)
+      fixKickers([jam, t3, cl]);
+      // garde-fou : les très grosses mains ne restent jamais sans action
+      for (const h of "AA,KK,QQ,JJ,AKs,AKo,AQs".split(",").map(hk)) { const rest = 1 - jam[h] - t3[h] - cl[h]; if (rest > 1e-6) { if (st.has3 && (t >= j || !st.hasJam)) t3[h] += rest; else if (st.hasJam) jam[h] += rest; else cl[h] += rest; } }
+      const opt = {}; if (st.hasJam) opt.j = jam; if (st.has3) opt["3"] = t3; opt.c = cl;
+      return { pres: one, opt, tag: k ? EST + " ; parts calées sur les quelques squeezes publiés" : s >= 4 ? "Pourcentages de call, de 3-bet et de tapis calés sur des solutions publiées de tournoi avec ante, choix des mains estimé" : SOL };
     }
     if (st.kind === "cold") {
       if (st.tbJam) return { pres: one, opt: { k: prem }, tag: EST };
@@ -1986,23 +2181,34 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       if (d <= 50) {
         const key = "c4|" + d + "|" + st.opener + "|" + st.tb + "|" + s;
         const r4 = nashCache[key] || (nashCache[key] = pfResteal(d, 1, st.tb, s, tbRange(st.tb, st.opener), tbSize(st.tb, st.opener), 300, openSize(st.opener)));
-        return { pres: one, opt: { "4": r4.jam }, tag: "Tapis calculé contre la range de 3-bet seule (l'ouvreur est supposé folder) ; la range de 3-bet elle-même est estimée" };
+        const j4 = Float64Array.from(r4.jam); fixKickers([j4]);
+        return { pres: one, opt: { "4": j4 }, tag: "Tapis calculé contre la range de 3-bet seule (l'ouvreur est supposé folder) ; la range de 3-bet elle-même est estimée" };
       }
       const deep = W("KK+,AKs,QQ:0.5,AKo:0.5,A5s:0.5,A4s:0.25");
       return { pres: one, opt: { "4": deep }, tag: EST + " ; range écrite à la main, avec quelques bluffs à bloqueurs" };
     }
     if (st.kind === "opvs3") {
       const op = rfiW(st.opener);
-      if (st.tbJam) return { pres: op, opt: { k: resteal(st.opener, st.tb).call }, tag: CALC };
+      if (st.tbJam) {
+        // repères publiés : l'ouvreur paie le tapis avec environ 55 % de sa range à 10 bb, 37 % à 20 bb, 25 % à 35 bb, 21 % à 40 bb
+        const call = new Float64Array(169), used = new Float64Array(169); let all = 0; for (let h = 0; h < 169; h++) all += op[h] * ccount(h);
+        const share = tabLerp({ 10: [0.58], 15: [0.48], 20: [0.37], 25: [0.32], 30: [0.27], 35: [0.25], 40: [0.215], 60: [0.2] }, d)[0];
+        take("AA,KK,QQ,AKs,AKo,JJ,AQs,TT,AQo,AJs,99,KQs,ATs,88,AJo,KJs,77,KQo,A9s,66,KTs,QJs,ATo,55,A8s,KJo".split(",").concat(byScore(true)), share * all / 13.26, op, used, call);
+        return { pres: op, opt: { k: call.map((x, h) => op[h] > 0 ? x / op[h] : 0) }, tag: "Part de call calée sur des fréquences publiées de tournoi avec ante, choix des mains estimé" };
+      }
+
       // repères publiés (CO face au 3-bet du BTN à 40 bb) : 4-bet avec 19,6 % de sa range, call avec 40,2 %
       const four = new Float64Array(169), call = new Float64Array(169), ip = st.tb < 4;
       let all = 0; for (let c = 0; c < 169; c++) all += op[c] * ccount(c);
       const fill = (list, share, cap, into) => { let left = all * share; for (const h of list) { const c = typeof h === "number" ? h : hk(h); if (left <= 0) break; if (c < 0 || op[c] <= 0) continue; const room = Math.min(cap, 1 - four[c] - call[c]) - (into === four ? four[c] : 0); if (room <= 0) continue; const have = op[c] * ccount(c), take = Math.min(have * room, left); into[c] += take / have; left -= take; } };
-      const f4 = ip ? 0.196 : 0.16;
-      fill("AA,KK,QQ,AKs,AKo,JJ,AQs,TT,AQo".split(","), f4 * 0.75, 1, four);
-      fill("A5s,A4s,KJs,A3s,ATs,KTs,A2s,AJo,KQo".split(","), f4 * 0.25, 0.5, four);
+      const early = st.opener <= 1, sqz = st.log.some(e => e.kind === "vsopen" && e.a === "c"), f4 = sqz ? 0.16 : early ? 0.152 : ip ? 0.196 : 0.16;
+      // tapis courts : le 4-bet est un tapis, surtout pour valeur ; tapis profonds : il se polarise (moins de mains de valeur, plus de bluffs à bloqueurs)
+      const vf = d <= 40 ? 0.78 : d >= 100 ? 0.55 : 0.78 - 0.23 * (d - 40) / 60;
+      fill("AA,KK,QQ,AKs,AKo,JJ,AQs,TT,AQo".split(","), f4 * vf, 1, four);
+      fill("A5s,A4s,A3s,KJs,ATs,KTs,A2s,AJo,KQo".split(","), f4 * (1 - vf), d <= 40 ? 0.5 : Math.min(1, 0.5 + 0.5 * (d - 40) / 60), four);
       // on ne paie pas un 3-bet avec des mains dépareillées faibles : paires, mains assorties, et dépareillées dont les deux cartes valent au moins un dix
-      fill(order("flat", [R.flatEarly, R.flatLate]).filter(k => Math.floor(k / 13) <= k % 13 || Math.floor(k / 13) <= 4), ip ? 0.40 : 0.34, 1, call);
+      fill(order("flat", [R.flatEarly, R.flatLate]).filter(k => Math.floor(k / 13) <= k % 13 || Math.floor(k / 13) <= 4), sqz ? 0.14 : early ? 0.47 : ip ? 0.40 : 0.34, 1, call);
+      for (const h of "AA,KK,QQ,JJ,AKs,AKo,AQs".split(",").map(hk)) { const rest = 1 - four[h] - call[h]; if (op[h] > 0 && rest > 1e-6) call[h] += rest; }   // garde-fou : une très grosse main ne folde jamais ici
       return { pres: op, opt: { "4": four, c: call }, tag: "Parts de 4-bet et de call calées sur des fréquences publiées (tournoi 40 bb avec ante), choix des mains estimé" };
     }
     // payeur de l'ouverture face à un squeeze
@@ -2045,7 +2251,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       }).join("");
       const played = keys.reduce((t, o) => t + tot[o], 0), cond = all < 1325;
       $("r-title").textContent = "Range de " + SEATS[st.seat] + " · " + depth + " bb";
-      $("r-legend").innerHTML = keys.map(o => '<span><i style="background:' + optColor(o) + '"></i>' + rName(o, st.seat, st) + ' ' + (100 * tot[o] / all).toFixed(1) + ' %</span>').join("") + '<span><i style="background:var(--cell);border:1px solid var(--line)"></i>Fold ' + (100 * (1 - played / all)).toFixed(1) + ' %</span>';
+      $("r-legend").innerHTML = keys.map(o => '<span><i style="background:' + optColor(o) + '"></i>' + rName(o, st.seat, st) + ' ' + (100 * tot[o] / all).toFixed(1) + ' %</span>').join("") + '<span><i style="background:var(--cell);border:1px solid var(--line)"></i>Fold ' + Math.max(0, 100 * (1 - played / all)).toFixed(1) + ' %</span>';
       $("r-lists").innerHTML = keys.map(o => {
         const w = r.opt[o].map((x, k) => x * r.pres[k]), txt = toText(w) || "aucune main";
         return '<div class="rlist"><div class="rlh"><span class="pill" style="background:' + optColor(o) + '">' + rName(o, st.seat, st) + '</span><b>' + (100 * tot[o] / all).toFixed(1) + ' %' + (cond ? ' de sa range' : ' des mains') + '</b><small>' + Math.round(tot[o]) + ' combos</small><button type="button" class="btn" data-copy="' + txt + '">Copier</button></div><p class="mono rtx">' + txt.replace(/,/g, ", ") + '</p></div>';
@@ -2053,6 +2259,9 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
       $("r-src").textContent = r.tag + "." + (cond ? " Les pourcentages sont exprimés par rapport à la range avec laquelle ce joueur est arrivé là (cases allumées)." : "");
     } finally { depthOverride = null; }
   }
+  // accès de contrôle : renvoie la range d'un spot pour une profondeur et une ligne d'actions (sert aux tests de cohérence)
+  window.__range = (d, acts) => { depthOverride = d; try { for (let n = 0; n < acts.length; n++) { const p = rState(acts.slice(0, n), d); if (!p.opts || !p.opts.includes(acts[n])) return { invalid: true }; } const st = rState(acts, d); if (st.end) return { end: st.end }; const r = rRanges(st);
+    return { seat: st.seat, kind: st.kind, opts: st.opts, pres: Array.from(r.pres), opt: Object.fromEntries(Object.entries(r.opt).map(([k, v]) => [k, Array.from(v)])), tag: r.tag }; } finally { depthOverride = null; } };
   let rT = 0;
   const pickR = e => {
     const b = e.target.closest(".popt"); if (!b) return;
@@ -2069,6 +2278,25 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
     const b = e.target.closest("[data-copy]"); if (!b) return;
     try { navigator.clipboard.writeText(b.dataset.copy).then(() => { b.textContent = "Copié"; setTimeout(() => { b.textContent = "Copier"; }, 1200); }, () => { b.textContent = "Copie refusée"; }); } catch (err) { b.textContent = "Copie refusée"; }
   });
+  // barre « Mes ranges »
+  function drawMy() {
+    const ds = Object.keys(my.depths).map(Number).sort((a, b) => a - b);
+    $("my-status").textContent = ds.length ? "Mes ranges : " + ds.map(x => x + " bb (" + Object.keys(my.depths[x]).length + " spots)").join(", ") + ". Gardées dans ce navigateur uniquement." : "Mes ranges : aucune chargée. Tu peux importer ton fichier mes_ranges.json ; il reste dans ce navigateur.";
+    $("my-on").checked = my.on; $("my-on").disabled = !ds.length; $("my-clear").hidden = !ds.length;
+  }
+  $("my-load").addEventListener("click", () => $("my-file").click());
+  $("my-file").addEventListener("change", e => {
+    const f = e.target.files[0]; if (!f) return; const rd = new FileReader();
+    rd.onload = () => { try {
+      const j = JSON.parse(rd.result); if (!j || j.format !== "solveur-mes-ranges" || !j.depths) throw 0; let n = 0;
+      for (const D of Object.keys(j.depths)) { if (!(+D > 0)) continue; for (const k of Object.keys(j.depths[D])) { const a = j.depths[D][k]; if (!Array.isArray(a) || a.length !== 507 || a.some(x => typeof x !== "number" || x < 0 || x > 100)) continue; (my.depths[D] = my.depths[D] || {})[k] = a; n++; my.derived[D] = (my.derived[D] || []).filter(x => x !== k).concat(j.derived && Array.isArray(j.derived[D]) && j.derived[D].includes(k) ? [k] : []); } }
+      if (!n) throw 0; my.on = true; const ok = mySave(); drawMy(); drawRanges(); if (!ok) $("my-status").textContent += " Attention : le navigateur a refusé l'enregistrement, il faudra réimporter à la prochaine visite.";
+    } catch (err) { $("my-status").textContent = "Ce fichier n'est pas un fichier « mes ranges » valide."; } e.target.value = ""; };
+    rd.readAsText(f);
+  });
+  $("my-on").addEventListener("change", () => { my.on = $("my-on").checked; mySave(); drawRanges(); });
+  $("my-clear").addEventListener("click", () => { my = { on: true, depths: {}, derived: {} }; mySave(); drawMy(); drawRanges(); });
+  window.__my = j => { my = { on: true, depths: j.depths, derived: j.derived || {} }; drawMy(); };
   // onglets : l'adresse garde la vue affichée
   function showView() {
     const r = location.hash === "#ranges";
@@ -2081,7 +2309,7 @@ if (typeof module !== "undefined") module.exports = { parseWinamax };
   function start() {
     try { const m = $("hero").value.replace(/\s/g, ""); hero = m.length === 4 ? [parseCard(m.substr(0, 2)), parseCard(m.substr(2, 2))] : []; } catch (e) { hero = []; }
     try { bd = parseBoardN($("board").value); } catch (e) { bd = []; }
-    drawHero(); drawBoard(); drawPre(); markSizing(); drawLib(); showView(); solve();
+    drawHero(); drawBoard(); drawPre(); markSizing(); drawLib(); drawMy(); showView(); solve();
   }
   try { const bin = atob(ENGINE_B64); wasmBytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) wasmBytes[i] = bin.charCodeAt(i); } catch (e) { wasmBytes = null; }
   newEngine().then(ex => { if (!ex) wasmBytes = null; }, () => { wasmBytes = null; }).then(start);
